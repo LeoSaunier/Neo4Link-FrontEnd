@@ -128,8 +128,10 @@ back exécute**. Les durées par requête ne sont pas affichées en mode simulé
 C'est une façon simple de garder les deux bases cohérentes sans transaction distribuée
 (on parle de « transaction compensatoire »).
 
-Il n'y a pas de jeton : après la connexion, le front garde l'identifiant de l'utilisateur et l'envoie
-dans les requêtes (`author_id`, `user_id`), comme le prévoient les schémas du back.
+**Connexion** (`POST /auth/login`) : le back vérifie le mot de passe avec bcrypt et renvoie un jeton JWT
+et l'identifiant de l'utilisateur. Le front charge ensuite le profil avec `GET /users/{id}`.
+Aucune route du back ne vérifie encore le jeton : le front garde simplement l'identifiant de
+l'utilisateur et l'envoie dans les requêtes (`author_id`, `user_id`).
 
 ### 4.4 L'orchestration : exemple du fil d'actualité
 
@@ -148,31 +150,40 @@ Un post MongoDB contient sa copie de l'auteur, ses likes (`likes: [ids]`) et ses
 (`comments: [...]`). C'est le principe du modèle document : **on range ensemble ce qu'on lit ensemble**,
 une seule lecture suffit pour afficher un post complet. Le bouton **« Document »** sous chaque post le montre.
 
-Les actions modifient le document de façon **atomique**, sans le relire avant :
+Les actions modifient le document de façon **atomique**, sans le relire avant.
 
-| Action | Requête MongoDB |
-| --- | --- |
-| J'aime | `findOneAndUpdate({_id}, {$addToSet: {likes: userId}})` : `$addToSet` empêche les doublons |
-| Je n'aime plus | `findOneAndUpdate({_id}, {$pull: {likes: userId}})` |
-| Commenter | `findOneAndUpdate({_id}, {$push: {comments: {...}}})` |
+**J'aime** : le back n'a qu'une route (`POST /posts/{id}/like/{user_id}`), qui bascule :
 
-Le back renvoie le post mis à jour, que la carte affiche directement.
+```js
+// 1. Ajouter le j'aime, seulement s'il n'y est pas déjà ($ne)
+db.posts.updateOne({_id, likes: {$ne: userId}}, {$addToSet: {likes: userId}})
+// 2. Si rien n'a été modifié, c'est qu'il y était : le retirer
+db.posts.updateOne({_id, likes: userId}, {$pull: {likes: userId}})
+```
+
+Le back répond seulement `"liked"` ou `"unliked"`. Le front relit donc le post (`GET /posts/{id}`)
+pour afficher la vraie liste des likes.
+
+**Commenter** (route pas encore écrite côté back) :
+`findOneAndUpdate({_id}, {$push: {comments: {...}}})`.
 
 ### 4.6 Les compteurs d'abonnés : une copie à tenir à jour
 
 La vérité sur les abonnements est dans Neo4j (les relations `FOLLOWS`). Mais le back garde aussi
 les compteurs dans MongoDB (`stats.followers_count`, `stats.following_count`) pour afficher un profil
-avec une seule lecture. Chaque abonnement fait donc :
+avec une seule lecture. Chaque abonnement (`POST /users/{id}/follow/{target_id}`) devrait donc faire :
 
 ```cypher
-MERGE (a)-[r:FOLLOWS]->(b) SET r.since = datetime()     // Neo4j
+MERGE (a)-[:FOLLOWS]->(b)                                            // Neo4j
 ```
 ```js
 db.users.updateOne({_id: a}, {$inc: {"stats.following_count": 1}})   // MongoDB
 db.users.updateOne({_id: b}, {$inc: {"stats.followers_count": 1}})
 ```
 
-Les compteurs ne sont incrémentés **que si la relation n'existait pas déjà** (sinon ils dériveraient).
+Les compteurs ne doivent être incrémentés **que si la relation n'existait pas déjà** (sinon ils dériveraient).
+⚠️ Pour l'instant, le back ne fait que la partie Neo4j : la mise à jour des compteurs lui a été demandée.
+L'API simulée, elle, fait les deux (les requêtes MongoDB sont marquées « à ajouter côté back »).
 Sur la page profil, les compteurs portent la pastille MongoDB, les listes d'abonnés viennent de Neo4j.
 
 ### 4.7 Les suggestions « amis d'amis »

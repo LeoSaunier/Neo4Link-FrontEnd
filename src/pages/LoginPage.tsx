@@ -78,19 +78,20 @@ export function LoginPage() {
       <section>
         <h2 className="text-sm font-semibold tracking-wide text-slate-500 uppercase">Connexion rapide · comptes de démo</h2>
         <p className="mb-2 text-xs text-slate-400">
-          Un clic connecte avec le mot de passe de démo (VITE_DEMO_PASSWORD). Avec le vrai back, il faut que son seed hache ce même mot de passe.
+          Un clic connecte avec le mot de passe de démo du seed du back (VITE_DEMO_PASSWORD dans .env.example).
         </p>
         {demoAccounts.error && <p className="text-sm text-slate-500">Liste des comptes indisponible ({demoAccounts.error.message}).</p>}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          {/* On se repère au nom d'utilisateur (unique) : la liste du back ne contient pas encore `_id`. */}
           {demoAccounts.data?.map((u) => (
             <button
-              key={u._id}
+              key={u.username}
               onClick={() => void connect({ username: u.username, password: DEMO_PASSWORD })}
               disabled={submitting}
               className="text-left disabled:opacity-60"
             >
-              <Card className={`flex items-center gap-3 px-3 py-2.5 transition hover:ring-neo ${current?._id === u._id ? 'ring-2 ring-neo' : ''}`}>
-                <Avatar id={u._id} name={u.profile.full_name} />
+              <Card className={`flex items-center gap-3 px-3 py-2.5 transition hover:ring-neo ${current?.username === u.username ? 'ring-2 ring-neo' : ''}`}>
+                <Avatar id={u.username} name={u.profile.full_name} />
                 <div className="min-w-0">
                   <p className="truncate font-semibold text-slate-900">{u.profile.full_name}</p>
                   <p className="truncate text-xs text-slate-500">@{u.username}</p>

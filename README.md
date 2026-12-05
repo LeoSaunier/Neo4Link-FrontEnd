@@ -26,7 +26,8 @@ dans [`.env.example`](.env.example)).
 
 ## Brancher le vrai back
 
-1. Démarrer le back FastAPI sur le port 8000.
+1. Démarrer le back FastAPI (depuis son dossier `backend/` : `uvicorn main:app --reload`).
+   Si le port 8000 est déjà pris sur ta machine, ajouter `--port 8001`.
 2. Créer un fichier `.env.local` à la racine du front :
 
    ```bash
@@ -34,13 +35,15 @@ dans [`.env.example`](.env.example)).
    VITE_API_TARGET=http://localhost:8000
    ```
 
+   (mettre `8001` si le back tourne sur ce port).
 3. Relancer `npm run dev`.
 
 Le front appelle `/api/...` ; le serveur de développement Vite retransmet vers `VITE_API_TARGET`
 (voir `vite.config.ts`).
 
-Pour que la connexion rapide marche avec le vrai back, son script `seed.py` doit hacher le même mot
-de passe de démo que `VITE_DEMO_PASSWORD` pour les comptes de démo.
+La connexion rapide utilise par défaut le même mot de passe de démo que le seed du back
+(`backend/seed.py`). Les routes que le back n'a pas encore sont listées dans
+[`docs/API_CONTRACT.md`](docs/API_CONTRACT.md) : les pages correspondantes afficheront une erreur.
 
 ## Scripts
 

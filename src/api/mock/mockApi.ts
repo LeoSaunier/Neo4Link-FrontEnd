@@ -4,6 +4,7 @@ import type {
   CommentCreate,
   DbTraceEntry,
   LoginRequest,
+  LoginResponse,
   Post,
   PostCreate,
   RegisterRequest,
@@ -138,6 +139,39 @@ function hydrate(db: Recorder, userIds: string[], operation = 'Lire les profils'
 
 const randomHex = () => crypto.randomUUID().replaceAll('-', '').slice(0, 8)
 
+/**
+ * J'aime, comme dans le back : une seule route qui bascule (POST /posts/{id}/like/{user_id})
+ * et renvoie "liked" ou "unliked", puis le front relit le post (GET /posts/{id}).
+ */
+async function toggleLike(postId: string, userId: string): Promise<Post> {
+  await simulate('POST', `/posts/${postId}/like/${userId}`, 200, (db) => {
+    db.mongo('Vérifier que le compte et le post existent', `db.users.findOne({ _id: "${userId}" })\ndb.posts.findOne({ _id: "${postId}" })`)
+    requireUser(userId)
+    const post = requirePost(postId)
+
+    // 1. Ajouter le j'aime, seulement si l'utilisateur ne l'a pas déjà mis ($ne)
+    db.mongo(
+      "1. Ajouter le j'aime s'il n'y est pas déjà",
+      `db.posts.updateOne(\n  { _id: "${postId}", likes: { $ne: "${userId}" } },\n  { $addToSet: { likes: "${userId}" } }\n)`,
+    )
+    if (!post.likes.includes(userId)) {
+      post.likes.push(userId)
+      return 'liked'
+    }
+    // 2. Sinon (rien n'a été modifié), le retirer
+    db.mongo(
+      "2. Sinon, retirer le j'aime",
+      `db.posts.updateOne(\n  { _id: "${postId}", likes: "${userId}" },\n  { $pull: { likes: "${userId}" } }\n)`,
+    )
+    post.likes = post.likes.filter((id) => id !== userId)
+    return 'unliked'
+  })
+  return simulate('GET', `/posts/${postId}`, 200, (db) => {
+    db.mongo('Relire le post à jour', `db.posts.findOne({ _id: "${postId}" })`)
+    return requirePost(postId)
+  })
+}
+
 // ---------------------------------------------------------------------------
 // Implémentation du contrat
 // ---------------------------------------------------------------------------
@@ -180,16 +214,20 @@ export const mockApi: Neo4LinkApi = {
       return user
     }),
 
-  login: (input: LoginRequest) =>
-    simulate('POST', '/auth/login', 200, (db) => {
-      db.mongo('Trouver le compte', `db.users.findOne({ username: "${input.username}" })`)
+  login: async (input: LoginRequest) => {
+    // Comme le vrai back : POST /auth/login renvoie un jeton et l'identifiant, pas le profil…
+    const { user_id } = await simulate('POST', '/auth/login', 200, (db): LoginResponse => {
+      db.mongo('Trouver le compte', `db.users.findOne({ username: "${input.username}" }, { password_hash: 1 })`)
       const user = [...mongo.users.values()].find((u) => u.username === input.username)
       // Vérification du mot de passe (bcrypt.checkpw côté back) : même message d'erreur dans les deux cas
       if (!user || passwords.get(user._id) !== input.password) {
         throw new ApiError(401, "Nom d'utilisateur ou mot de passe incorrect.")
       }
-      return user
-    }),
+      return { access_token: 'jeton-jwt-simulé', token_type: 'bearer', user_id: user._id }
+    })
+    // …puis le front charge le profil avec GET /users/{id}
+    return mockApi.getUser(user_id)
+  },
 
   // ---- Utilisateurs --------------------------------------------------------
 
@@ -228,37 +266,52 @@ export const mockApi: Neo4LinkApi = {
     }),
 
   follow: (id, targetId) =>
-    simulate('POST', `/users/${id}/follow`, 204, (db) => {
+    simulate('POST', `/users/${id}/follow/${targetId}`, 200, (db) => {
       if (id === targetId) throw new ApiError(422, 'Impossible de se suivre soi-même')
-      requireNode(id)
-      requireNode(targetId)
-      const alreadyFollowing = neo4j.follows.get(id)?.has(targetId) ?? false
+      // Comme le back : vérifier dans MongoDB que les deux comptes existent
+      db.mongo('Vérifier que les deux comptes existent', `db.users.findOne({ _id: "${id}" })\ndb.users.findOne({ _id: "${targetId}" })`)
+      requireUser(id)
+      requireUser(targetId)
 
-      // 1. Neo4j : la relation (la vraie source de vérité)
+      // Neo4j : la relation (la vraie source de vérité). Le back vérifie d'abord qu'elle n'existe pas déjà.
       db.neo4j(
-        "Créer l'abonnement",
-        `MATCH (a:User {id: "${id}"}), (b:User {id: "${targetId}"})\nMERGE (a)-[r:FOLLOWS]->(b)\nSET r.since = datetime()`,
+        "1. L'abonnement existe-t-il déjà ?",
+        `MATCH (u1:User {id: "${id}"})-[r:FOLLOWS]->(u2:User {id: "${targetId}"})\nRETURN count(r) > 0 AS exists`,
       )
-      if (alreadyFollowing) return // MERGE n'a rien créé : surtout ne pas toucher aux compteurs
+      const alreadyFollowing = neo4j.follows.get(id)?.has(targetId) ?? false
+      if (alreadyFollowing) return // rien à créer : surtout ne pas toucher aux compteurs
+      db.neo4j(
+        "2. Créer l'abonnement",
+        `MATCH (u1:User {id: "${id}"}), (u2:User {id: "${targetId}"})\nMERGE (u1)-[:FOLLOWS]->(u2)`,
+      )
       if (!neo4j.follows.has(id)) neo4j.follows.set(id, new Set())
       neo4j.follows.get(id)!.add(targetId)
 
-      // 2. MongoDB : mise à jour des copies des compteurs
-      db.mongo('Compteur « abonnements » +1', `db.users.updateOne({ _id: "${id}" }, { $inc: { "stats.following_count": 1 } })`)
-      db.mongo('Compteur « abonnés » +1', `db.users.updateOne({ _id: "${targetId}" }, { $inc: { "stats.followers_count": 1 } })`)
+      // 3. MongoDB : mise à jour des copies des compteurs.
+      // ⚠️ Le back ne le fait pas encore (demandé à l'équipe back, voir docs/API_CONTRACT.md).
+      db.mongo('Compteur « abonnements » +1 (à ajouter côté back)', `db.users.updateOne({ _id: "${id}" }, { $inc: { "stats.following_count": 1 } })`)
+      db.mongo('Compteur « abonnés » +1 (à ajouter côté back)', `db.users.updateOne({ _id: "${targetId}" }, { $inc: { "stats.followers_count": 1 } })`)
       requireUser(id).stats.following_count++
       requireUser(targetId).stats.followers_count++
     }),
 
   unfollow: (id, targetId) =>
-    simulate('DELETE', `/users/${id}/follow/${targetId}`, 204, (db) => {
+    simulate('DELETE', `/users/${id}/follow/${targetId}`, 200, (db) => {
+      db.mongo('Vérifier que les deux comptes existent', `db.users.findOne({ _id: "${id}" })\ndb.users.findOne({ _id: "${targetId}" })`)
+      requireUser(id)
+      requireUser(targetId)
+
+      db.neo4j(
+        "1. L'abonnement existe-t-il ?",
+        `MATCH (u1:User {id: "${id}"})-[r:FOLLOWS]->(u2:User {id: "${targetId}"})\nRETURN count(r) > 0 AS exists`,
+      )
       const wasFollowing = neo4j.follows.get(id)?.has(targetId) ?? false
-      db.neo4j("Supprimer l'abonnement", `MATCH (:User {id: "${id}"})-[r:FOLLOWS]->(:User {id: "${targetId}"})\nDELETE r`)
       if (!wasFollowing) return
+      db.neo4j("2. Supprimer l'abonnement", `MATCH (u1:User {id: "${id}"})-[r:FOLLOWS]->(u2:User {id: "${targetId}"})\nDELETE r`)
       neo4j.follows.get(id)!.delete(targetId)
 
-      db.mongo('Compteur « abonnements » −1', `db.users.updateOne({ _id: "${id}" }, { $inc: { "stats.following_count": -1 } })`)
-      db.mongo('Compteur « abonnés » −1', `db.users.updateOne({ _id: "${targetId}" }, { $inc: { "stats.followers_count": -1 } })`)
+      db.mongo('Compteur « abonnements » −1 (à ajouter côté back)', `db.users.updateOne({ _id: "${id}" }, { $inc: { "stats.following_count": -1 } })`)
+      db.mongo('Compteur « abonnés » −1 (à ajouter côté back)', `db.users.updateOne({ _id: "${targetId}" }, { $inc: { "stats.followers_count": -1 } })`)
       requireUser(id).stats.following_count--
       requireUser(targetId).stats.followers_count--
     }),
@@ -338,27 +391,9 @@ export const mockApi: Neo4LinkApi = {
       return post
     }),
 
-  likePost: (postId, userId) =>
-    simulate('POST', `/posts/${postId}/like`, 200, (db) => {
-      db.mongo(
-        "Ajouter le j'aime ($addToSet : pas de doublon)",
-        `db.posts.findOneAndUpdate(\n  { _id: "${postId}" },\n  { $addToSet: { likes: "${userId}" } },\n  { returnDocument: "after" }\n)`,
-      )
-      const post = requirePost(postId)
-      if (!post.likes.includes(userId)) post.likes.push(userId)
-      return post
-    }),
-
-  unlikePost: (postId, userId) =>
-    simulate('DELETE', `/posts/${postId}/like/${userId}`, 200, (db) => {
-      db.mongo(
-        "Retirer le j'aime",
-        `db.posts.findOneAndUpdate(\n  { _id: "${postId}" },\n  { $pull: { likes: "${userId}" } },\n  { returnDocument: "after" }\n)`,
-      )
-      const post = requirePost(postId)
-      post.likes = post.likes.filter((id) => id !== userId)
-      return post
-    }),
+  // Même route pour aimer et ne plus aimer, comme dans le back
+  likePost: (postId, userId) => toggleLike(postId, userId),
+  unlikePost: (postId, userId) => toggleLike(postId, userId),
 
   addComment: (postId, input: CommentCreate) =>
     simulate('POST', `/posts/${postId}/comments`, 200, (db) => {
