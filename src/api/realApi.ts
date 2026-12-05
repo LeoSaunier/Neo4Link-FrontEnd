@@ -3,6 +3,7 @@ import type {
   CommentCreate,
   DbTraceEntry,
   LoginRequest,
+  LoginResponse,
   Post,
   PostCreate,
   RegisterRequest,
@@ -78,24 +79,62 @@ function extractDetail(data: unknown): string {
 
 const enc = encodeURIComponent
 
+// ---------------------------------------------------------------------------
+// Adaptations au format du back
+// ---------------------------------------------------------------------------
+
+/**
+ * GET /users/{id} : le back retire le champ `_id` de sa réponse.
+ * On le remet, puisqu'on connaît l'identifiant demandé.
+ */
+async function getUser(id: string): Promise<User> {
+  const user = await request<Omit<User, '_id'>>('GET', `/users/${enc(id)}`)
+  return { ...user, _id: id }
+}
+
+/**
+ * POST /auth/login : le back renvoie un jeton et l'identifiant de l'utilisateur, pas le profil.
+ * On charge donc le profil juste après avec GET /users/{id}.
+ */
+async function login(input: LoginRequest): Promise<User> {
+  const { user_id } = await request<LoginResponse>('POST', '/auth/login', input)
+  return getUser(user_id)
+}
+
+/**
+ * J'aime : le back n'a qu'une route, qui bascule (aime si ce n'était pas le cas, retire sinon)
+ * et renvoie seulement "liked" ou "unliked". On relit ensuite le post (GET /posts/{id})
+ * pour renvoyer au front le post à jour, avec sa vraie liste de likes.
+ */
+async function toggleLike(postId: string, userId: string): Promise<Post> {
+  await request<'liked' | 'unliked' | null>('POST', `/posts/${enc(postId)}/like/${enc(userId)}`)
+  return request<Post>('GET', `/posts/${enc(postId)}`)
+}
+
 // Toutes les URL du back sont ici. Voir docs/API_CONTRACT.md pour le statut de chaque route
-// (certaines sont encore des propositions : si le back choisit une autre URL, c'est la seule ligne à changer).
+// (certaines n'existent pas encore côté back : si le back choisit une autre URL, c'est la seule ligne à changer).
 export const realApi: Neo4LinkApi = {
   register: (input: RegisterRequest) => request<User>('POST', '/auth/register', input),
-  login: (input: LoginRequest) => request<User>('POST', '/auth/login', input),
+  login,
 
+  // Attention : le back ne renvoie pas encore `_id` dans cette liste (voir docs/API_CONTRACT.md)
   listUsers: () => request<UserSummary[]>('GET', '/users'),
-  getUser: (id) => request<User>('GET', `/users/${enc(id)}`),
+  getUser,
   getUserPosts: (id) => request<Post[]>('GET', `/users/${enc(id)}/posts`),
   getFollowing: (id) => request<UserSummary[]>('GET', `/users/${enc(id)}/following`),
   getFollowers: (id) => request<UserSummary[]>('GET', `/users/${enc(id)}/followers`),
-  follow: (id, targetId) => request<void>('POST', `/users/${enc(id)}/follow`, { target_id: targetId }),
-  unfollow: (id, targetId) => request<void>('DELETE', `/users/${enc(id)}/follow/${enc(targetId)}`),
+  follow: async (id, targetId) => {
+    await request<unknown>('POST', `/users/${enc(id)}/follow/${enc(targetId)}`)
+  },
+  unfollow: async (id, targetId) => {
+    await request<unknown>('DELETE', `/users/${enc(id)}/follow/${enc(targetId)}`)
+  },
   getFeed: (id, limit = 20) => request<Post[]>('GET', `/users/${enc(id)}/feed?limit=${limit}`),
   getSuggestions: (id, limit = 10) => request<Suggestion[]>('GET', `/users/${enc(id)}/suggestions?limit=${limit}`),
 
   createPost: (input: PostCreate) => request<Post>('POST', '/posts', input),
-  likePost: (postId, userId) => request<Post>('POST', `/posts/${enc(postId)}/like`, { user_id: userId }),
-  unlikePost: (postId, userId) => request<Post>('DELETE', `/posts/${enc(postId)}/like/${enc(userId)}`),
+  // Même route pour aimer et ne plus aimer : c'est le back qui bascule
+  likePost: toggleLike,
+  unlikePost: toggleLike,
   addComment: (postId, input: CommentCreate) => request<Post>('POST', `/posts/${enc(postId)}/comments`, input),
 }

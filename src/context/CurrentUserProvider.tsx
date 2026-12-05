@@ -17,6 +17,21 @@ function readStoredId(): string | null {
   }
 }
 
+/**
+ * Identifiants des personnes que l'utilisateur suit (GET /users/{id}/following).
+ * Si cette liste ne peut pas être chargée (route absente du back, format inattendu…), on ne bloque pas
+ * la connexion : on continue avec une liste vide. L'échec reste visible dans le panneau « Coulisses ».
+ */
+async function loadFollowingIds(userId: string): Promise<ReadonlySet<string>> {
+  try {
+    const following = await api.getFollowing(userId)
+    return new Set(following.map((u) => u._id))
+  } catch (err) {
+    console.warn('Abonnements non chargés, la session continue sans eux :', err)
+    return new Set()
+  }
+}
+
 function storeId(id: string | null) {
   try {
     if (id) localStorage.setItem(STORAGE_KEY, id)
@@ -45,10 +60,9 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
 
   /** Ouvre la session : mémorise l'utilisateur et charge ses abonnements depuis Neo4j. */
   const openSession = useCallback(async (loggedUser: User) => {
-    const following = await api.getFollowing(loggedUser._id)
     storeId(loggedUser._id)
     setUser(loggedUser)
-    setFollowingIds(new Set(following.map((u) => u._id)))
+    setFollowingIds(await loadFollowingIds(loggedUser._id))
     setError(null)
   }, [])
 
@@ -57,11 +71,11 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
     const storedId = readStoredId()
     if (!storedId) return
     let cancelled = false
-    Promise.all([api.getUser(storedId), api.getFollowing(storedId)])
-      .then(([storedUser, following]) => {
+    Promise.all([api.getUser(storedId), loadFollowingIds(storedId)])
+      .then(([storedUser, followingIds]) => {
         if (cancelled) return
         setUser(storedUser)
-        setFollowingIds(new Set(following.map((u) => u._id)))
+        setFollowingIds(followingIds)
       })
       .catch((err: unknown) => {
         if (cancelled) return

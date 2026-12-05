@@ -48,6 +48,17 @@ export interface LoginRequest {
   password: string
 }
 
+/**
+ * Réponse de POST /auth/login : un jeton JWT et l'identifiant de l'utilisateur.
+ * Le front charge ensuite le profil avec GET /users/{user_id}.
+ * Aucune route du back ne vérifie encore le jeton : le front ne l'utilise pas pour l'instant.
+ */
+export interface LoginResponse {
+  access_token: string
+  token_type: string
+  user_id: string
+}
+
 // ---------------------------------------------------------------------------
 // Publications (collection MongoDB "posts")
 // ---------------------------------------------------------------------------
