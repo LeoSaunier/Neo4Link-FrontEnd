@@ -106,12 +106,30 @@ export interface CommentCreate {
 // Suggestions (calculées par Neo4j, complétées par MongoDB)
 // ---------------------------------------------------------------------------
 
+/** Format temporaire dû à la sérialisation des records Neo4j. À retirer quand le back renverra des objets. */
+export type SocialUserPair = [id: string, username: string]
+
+export interface FollowingResponse {
+  user_id: string
+  following: ({ following_id: string; following_username: string } | SocialUserPair)[]
+}
+
+export interface FollowersResponse {
+  user_id: string
+  followers: ({ follower_id: string; follower_username: string } | SocialUserPair)[]
+}
+
+export interface SuggestionsResponse {
+  user_id: string
+  suggestions: ({ suggested_id: string; suggested_username: string } | SocialUserPair)[]
+}
+
 export interface Suggestion {
   user: UserSummary
   /** Nombre de personnes que je suis et qui suivent cette personne. */
-  mutual_count: number
+  mutual_count?: number
   /** Jusqu'à 3 de ces intermédiaires. */
-  via: UserSummary[]
+  via?: UserSummary[]
 }
 
 // ---------------------------------------------------------------------------

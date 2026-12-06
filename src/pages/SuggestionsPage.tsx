@@ -5,7 +5,6 @@ import { Card, EmptyState, ErrorBox, HowItWorks, PageHeader, Spinner } from '../
 import { useLoggedUser } from '../context/currentUser'
 import { useAsync } from '../lib/useAsync'
 
-
 /** Suggestions « amis d'amis » : GET /users/{id}/suggestions — parcours à 2 sauts dans Neo4j. */
 export function SuggestionsPage() {
   const { user, graphVersion } = useLoggedUser()
@@ -13,7 +12,7 @@ export function SuggestionsPage() {
 
   return (
     <div className="space-y-4">
-      <PageHeader title="Suggestions" subtitle="Des personnes suivies par celles que vous suivez" dbs={['neo4j', 'mongodb']} />
+      <PageHeader title="Suggestions" subtitle="Des personnes suivies par celles que vous suivez" dbs={['neo4j']} />
 
       <HowItWorks
         title="Comment ces suggestions sont-elles calculées ?"
@@ -23,11 +22,10 @@ export function SuggestionsPage() {
             text: (
               <>
                 Parcourir le graphe sur 2 niveaux : <code>(moi)-[:FOLLOWS]-&gt;(f)-[:FOLLOWS]-&gt;(s)</code>, en excluant les personnes
-                déjà suivies, puis classer par nombre d'intermédiaires.
+                déjà suivies.
               </>
             ),
           },
-          { db: 'mongodb', text: 'Récupérer les profils des personnes suggérées et des intermédiaires.' },
         ]}
       />
 
@@ -45,7 +43,11 @@ export function SuggestionsPage() {
       {suggestions.data && suggestions.data.length > 0 && (
         <Card className="divide-y divide-slate-100">
           {suggestions.data.map((s) => (
-            <UserCard key={s.user._id} user={s.user} />
+            <UserCard key={s.user._id} user={s.user}>
+              {s.mutual_count !== undefined && (
+                <p className="mt-0.5 text-xs text-slate-500">{s.mutual_count} en commun</p>
+              )}
+            </UserCard>
           ))}
         </Card>
       )}
