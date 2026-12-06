@@ -2,12 +2,14 @@ import axios from 'axios'
 import type {
   CommentCreate,
   DbTraceEntry,
+  FollowersResponse,
+  FollowingResponse,
   LoginRequest,
   LoginResponse,
   Post,
   PostCreate,
   RegisterRequest,
-  Suggestion,
+  SuggestionsResponse,
   User,
   UserSummary,
 } from '../types'
@@ -111,6 +113,10 @@ async function toggleLike(postId: string, userId: string): Promise<Post> {
   return request<Post>('GET', `/posts/${enc(postId)}`)
 }
 
+function toUserSummary(id: string, username: string): UserSummary {
+  return { _id: id, username, profile: { full_name: '', bio: '' } }
+}
+
 // Toutes les URL du back sont ici. Voir docs/API_CONTRACT.md pour le statut de chaque route
 // (certaines n'existent pas encore côté back : si le back choisit une autre URL, c'est la seule ligne à changer).
 export const realApi: Neo4LinkApi = {
@@ -121,8 +127,22 @@ export const realApi: Neo4LinkApi = {
   listUsers: () => request<UserSummary[]>('GET', '/users'),
   getUser,
   getUserPosts: (id) => request<Post[]>('GET', `/users/${enc(id)}/posts`),
-  getFollowing: (id) => request<UserSummary[]>('GET', `/users/${enc(id)}/following`),
-  getFollowers: (id) => request<UserSummary[]>('GET', `/users/${enc(id)}/followers`),
+  getFollowing: async (id) => {
+    const { following } = await request<FollowingResponse>('GET', `/users/${enc(id)}/following`)
+
+    return following.map((entry) => {
+      const [userId, username] = Array.isArray(entry) ? entry : [entry.following_id, entry.following_username]
+      return toUserSummary(userId, username)
+    })
+  },
+  getFollowers: async (id) => {
+    const { followers } = await request<FollowersResponse>('GET', `/users/${enc(id)}/followers`)
+
+    return followers.map((entry) => {
+      const [userId, username] = Array.isArray(entry) ? entry : [entry.follower_id, entry.follower_username]
+      return toUserSummary(userId, username)
+    })
+  },
   follow: async (id, targetId) => {
     await request<unknown>('POST', `/users/${enc(id)}/follow/${enc(targetId)}`)
   },
@@ -130,8 +150,14 @@ export const realApi: Neo4LinkApi = {
     await request<unknown>('DELETE', `/users/${enc(id)}/follow/${enc(targetId)}`)
   },
   getFeed: (id, limit = 20) => request<Post[]>('GET', `/users/${enc(id)}/feed?limit=${limit}`),
-  getSuggestions: (id, limit = 10) => request<Suggestion[]>('GET', `/users/${enc(id)}/suggestions?limit=${limit}`),
+  getSuggestions: async (id, limit = 10) => {
+    const { suggestions } = await request<SuggestionsResponse>('GET', `/users/${enc(id)}/suggestions?limit=${limit}`)
 
+    return suggestions.map((entry) => {
+      const [userId, username] = Array.isArray(entry) ? entry : [entry.suggested_id, entry.suggested_username]
+      return { user: toUserSummary(userId, username) }
+    })
+  },
   createPost: (input: PostCreate) => request<Post>('POST', '/posts', input),
   // Même route pour aimer et ne plus aimer : c'est le back qui bascule
   likePost: toggleLike,
