@@ -11,11 +11,11 @@ export function UserCard({ user, children }: { user: UserSummary; children?: Rea
   return (
     <div className="flex items-center gap-3 px-4 py-3">
       <Link to={`/users/${user._id}`}>
-        <Avatar id={user._id} name={user.profile.full_name} />
+        <Avatar id={user._id} name={user.profile.full_name?.trim() || user.username} />
       </Link>
       <div className="min-w-0 flex-1">
         <Link to={`/users/${user._id}`} className="font-semibold text-slate-900 hover:underline">
-          {user.profile.full_name}
+          {user.profile.full_name?.trim() || user.username}
         </Link>
         <span className="ml-1.5 text-sm text-slate-400">@{user.username}</span>
         {me?._id === user._id && <span className="ml-2 rounded bg-slate-100 px-1.5 py-0.5 text-xs text-slate-500">vous</span>}

@@ -7,7 +7,6 @@ import type {
   Post,
   PostCreate,
   RegisterRequest,
-  Suggestion,
   User,
   UserSummary,
 } from '../types'
@@ -121,8 +120,40 @@ export const realApi: Neo4LinkApi = {
   listUsers: () => request<UserSummary[]>('GET', '/users'),
   getUser,
   getUserPosts: (id) => request<Post[]>('GET', `/users/${enc(id)}/posts`),
-  getFollowing: (id) => request<UserSummary[]>('GET', `/users/${enc(id)}/following`),
-  getFollowers: (id) => request<UserSummary[]>('GET', `/users/${enc(id)}/followers`),
+  getFollowing: async (id) => {
+    const { following } = await request<{
+      following: ({ following_id: string; following_username: string } | [string, string])[]
+    }>('GET', `/users/${enc(id)}/following`)
+
+    return following.map((entry) => {
+      const [userId, username] = Array.isArray(entry)
+        ? entry
+        : [entry.following_id, entry.following_username]
+
+      return {
+        _id: userId,
+        username,
+        profile: { full_name: '', bio: '' },
+      }
+    })
+  },
+  getFollowers: async (id) => {
+    const { followers } = await request<{
+      followers: ({ follower_id: string; follower_username: string } | [string, string])[]
+    }>('GET', `/users/${enc(id)}/followers`)
+
+    return followers.map((entry) => {
+      const [userId, username] = Array.isArray(entry)
+        ? entry
+        : [entry.follower_id, entry.follower_username]
+
+      return {
+        _id: userId,
+        username,
+        profile: { full_name: '', bio: '' },
+      }
+    })
+  },
   follow: async (id, targetId) => {
     await request<unknown>('POST', `/users/${enc(id)}/follow/${enc(targetId)}`)
   },
@@ -130,8 +161,30 @@ export const realApi: Neo4LinkApi = {
     await request<unknown>('DELETE', `/users/${enc(id)}/follow/${enc(targetId)}`)
   },
   getFeed: (id, limit = 20) => request<Post[]>('GET', `/users/${enc(id)}/feed?limit=${limit}`),
-  getSuggestions: (id, limit = 10) => request<Suggestion[]>('GET', `/users/${enc(id)}/suggestions?limit=${limit}`),
+  getSuggestions: async (id, limit = 10) => {
+    const { suggestions } = await request<{
+      suggestions: (
+        | { suggested_id: string; suggested_username: string }
+        | [string, string]
+      )[]
+    }>('GET', `/users/${enc(id)}/suggestions?limit=${limit}`)
 
+    return suggestions.map((suggestion) => {
+      const [suggestedId, username] = Array.isArray(suggestion)
+        ? suggestion
+        : [suggestion.suggested_id, suggestion.suggested_username]
+
+      return {
+        user: {
+          _id: suggestedId,
+          username,
+          profile: { full_name: '', bio: '' },
+        },
+        mutual_count: 0,
+        via: [],
+      }
+    })
+  },
   createPost: (input: PostCreate) => request<Post>('POST', '/posts', input),
   // Même route pour aimer et ne plus aimer : c'est le back qui bascule
   likePost: toggleLike,
