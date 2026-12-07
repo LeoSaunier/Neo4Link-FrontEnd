@@ -45,6 +45,28 @@ La connexion rapide utilise par défaut le même mot de passe de démo que le se
 (`backend/seed.py`). Les routes que le back n'a pas encore sont listées dans
 [`docs/API_CONTRACT.md`](docs/API_CONTRACT.md) : les pages correspondantes afficheront une erreur.
 
+## Docker
+
+Le [`Dockerfile`](Dockerfile) construit le front avec Vite, puis le sert avec nginx sur le port 80.
+nginx joue le rôle du proxy de Vite : `/api/...` est retransmis au back (préfixe `/api` retiré).
+
+```bash
+docker build -t neo4link-front .
+docker run -p 3000:80 -e API_TARGET=http://backend:8000 neo4link-front
+```
+
+Puis ouvrir http://localhost:3000.
+
+| Réglage | Quand | Défaut | Rôle |
+| --- | --- | --- | --- |
+| `VITE_USE_MOCK` | build (`--build-arg`) | `false` | `true` = API simulée, aucun back nécessaire |
+| `API_TARGET` | démarrage (`-e`) | `http://backend:8000` | Adresse du back vue depuis le conteneur, sans `/` final |
+
+- Back lancé dans un autre conteneur : les mettre sur un même réseau Docker et donner à `API_TARGET`
+  le nom du conteneur du back (`http://<nom>:8000`).
+- Back lancé directement sur la machine : `-e API_TARGET=http://host.docker.internal:8000`.
+- Front seul, sans back : `docker build --build-arg VITE_USE_MOCK=true -t neo4link-front .`
+
 ## Scripts
 
 | Commande | Rôle |
