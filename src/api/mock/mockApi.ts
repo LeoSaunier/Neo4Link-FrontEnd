@@ -1,16 +1,20 @@
 import { DEMO_PASSWORD } from '../../config'
-import type {
-  AuthorSnapshot,
-  CommentCreate,
-  DbTraceEntry,
-  LoginRequest,
-  LoginResponse,
-  Post,
-  PostCreate,
-  RegisterRequest,
-  Suggestion,
-  User,
-  UserSummary,
+import {
+  ALLOWED_MEDIA_TYPES,
+  MAX_MEDIA_SIZE,
+  type AuthorSnapshot,
+  type Comment,
+  type CommentCreate,
+  type DbTraceEntry,
+  type LoginRequest,
+  type LoginResponse,
+  type Media,
+  type Post,
+  type PostCreate,
+  type RegisterRequest,
+  type Suggestion,
+  type User,
+  type UserSummary,
 } from '../../types'
 import { ApiError, type Neo4LinkApi } from '../api'
 import { addTrace } from '../traceStore'
@@ -166,6 +170,11 @@ async function toggleLike(postId: string, userId: string): Promise<Post> {
     post.likes = post.likes.filter((id) => id !== userId)
     return 'unliked'
   })
+  return getPost(postId)
+}
+
+/** GET /posts/{id} : relire un post à jour (après un j'aime ou un commentaire). */
+function getPost(postId: string): Promise<Post> {
   return simulate('GET', `/posts/${postId}`, 200, (db) => {
     db.mongo('Relire le post à jour', `db.posts.findOne({ _id: "${postId}" })`)
     return requirePost(postId)
@@ -287,10 +296,9 @@ export const mockApi: Neo4LinkApi = {
       if (!neo4j.follows.has(id)) neo4j.follows.set(id, new Set())
       neo4j.follows.get(id)!.add(targetId)
 
-      // 3. MongoDB : mise à jour des copies des compteurs.
-      // ⚠️ Le back ne le fait pas encore (demandé à l'équipe back, voir docs/API_CONTRACT.md).
-      db.mongo('Compteur « abonnements » +1 (à ajouter côté back)', `db.users.updateOne({ _id: "${id}" }, { $inc: { "stats.following_count": 1 } })`)
-      db.mongo('Compteur « abonnés » +1 (à ajouter côté back)', `db.users.updateOne({ _id: "${targetId}" }, { $inc: { "stats.followers_count": 1 } })`)
+      // 3. MongoDB : mise à jour des copies des compteurs
+      db.mongo('Compteur « abonnements » +1', `db.users.updateOne({ _id: "${id}" }, { $inc: { "stats.following_count": 1 } })`)
+      db.mongo('Compteur « abonnés » +1', `db.users.updateOne({ _id: "${targetId}" }, { $inc: { "stats.followers_count": 1 } })`)
       requireUser(id).stats.following_count++
       requireUser(targetId).stats.followers_count++
     }),
@@ -310,8 +318,8 @@ export const mockApi: Neo4LinkApi = {
       db.neo4j("2. Supprimer l'abonnement", `MATCH (u1:User {id: "${id}"})-[r:FOLLOWS]->(u2:User {id: "${targetId}"})\nDELETE r`)
       neo4j.follows.get(id)!.delete(targetId)
 
-      db.mongo('Compteur « abonnements » −1 (à ajouter côté back)', `db.users.updateOne({ _id: "${id}" }, { $inc: { "stats.following_count": -1 } })`)
-      db.mongo('Compteur « abonnés » −1 (à ajouter côté back)', `db.users.updateOne({ _id: "${targetId}" }, { $inc: { "stats.followers_count": -1 } })`)
+      db.mongo('Compteur « abonnements » −1', `db.users.updateOne({ _id: "${id}" }, { $inc: { "stats.following_count": -1 } })`)
+      db.mongo('Compteur « abonnés » −1', `db.users.updateOne({ _id: "${targetId}" }, { $inc: { "stats.followers_count": -1 } })`)
       requireUser(id).stats.following_count--
       requireUser(targetId).stats.followers_count--
     }),
@@ -372,15 +380,30 @@ export const mockApi: Neo4LinkApi = {
   // ---- Publications -------------------------------------------------------
 
   createPost: (input: PostCreate) =>
-    simulate('POST', '/posts', 201, (db) => {
+    simulate('POST', '/posts', 200, (db) => {
       if (!input.text.trim()) throw new ApiError(422, 'Le texte est vide')
-      db.mongo("Lire le nom de l'auteur", `db.users.findOne({ _id: "${input.author_id}" }, { username: 1, "profile.full_name": 1 })`)
+      db.mongo("Lire le nom de l'auteur", `db.users.findOne({ _id: "${input.author_id}" }, { password_hash: 0 })`)
       const author = requireUser(input.author_id)
+
+      // Comme le back : chaque fichier est vérifié puis « enregistré » (ici, une adresse temporaire du
+      // navigateur ; le vrai back l'écrit dans son dossier uploads/ et renvoie /uploads/<nom>).
+      const media: Media[] = (input.files ?? []).map((file) => {
+        if (!ALLOWED_MEDIA_TYPES.includes(file.type)) throw new ApiError(415, `Type de fichier non supporté : ${file.type}`)
+        if (file.size > MAX_MEDIA_SIZE) throw new ApiError(413, 'Fichier trop volumineux (50 Mo maximum).')
+        return {
+          url: URL.createObjectURL(file),
+          type: file.type.startsWith('video/') ? 'video' : 'image',
+          mime_type: file.type,
+          filename: file.name,
+        }
+      })
+
       const post: Post = {
         _id: `p_${randomHex()}`,
         author_id: author._id,
         author_snapshot: snapshotOf(author), // copie du nom : le fil n'aura pas à relire users
         content: { text: input.text.trim() },
+        media,
         tags: input.tags,
         likes: [],
         comments: [],
@@ -395,23 +418,26 @@ export const mockApi: Neo4LinkApi = {
   likePost: (postId, userId) => toggleLike(postId, userId),
   unlikePost: (postId, userId) => toggleLike(postId, userId),
 
-  addComment: (postId, input: CommentCreate) =>
-    simulate('POST', `/posts/${postId}/comments`, 200, (db) => {
+  addComment: async (postId, input: CommentCreate) => {
+    // Comme le back : il enregistre le commentaire (sans le nom de l'auteur) et ne renvoie que lui…
+    await simulate('POST', `/posts/${postId}/comments`, 201, (db): Comment => {
       if (!input.text.trim()) throw new ApiError(422, 'Le commentaire est vide')
-      db.mongo("Lire le nom de l'auteur du commentaire", `db.users.findOne({ _id: "${input.user_id}" }, { username: 1, "profile.full_name": 1 })`)
-      const author = requireUser(input.user_id)
-      const comment = {
-        user_id: author._id,
-        author_snapshot: snapshotOf(author),
+      db.mongo("Vérifier que l'auteur existe", `db.users.findOne({ _id: "${input.user_id}" }, { password_hash: 0 })`)
+      requireUser(input.user_id)
+      const comment: Comment = {
+        comment_id: `c_${randomHex()}`,
+        user_id: input.user_id,
         text: input.text.trim(),
         created_at: new Date().toISOString(),
       }
       db.mongo(
         'Ajouter le commentaire dans le post ($push)',
-        `db.posts.findOneAndUpdate(\n  { _id: "${postId}" },\n  { $push: { comments: ${JSON.stringify(comment)} } },\n  { returnDocument: "after" }\n)`,
+        `db.posts.updateOne(\n  { _id: "${postId}" },\n  { $push: { comments: ${JSON.stringify(comment)} } }\n)`,
       )
-      const post = requirePost(postId)
-      post.comments.push(comment)
-      return post
-    }),
+      requirePost(postId).comments.push(comment)
+      return comment
+    })
+    // …puis le front relit le post pour avoir la liste complète des commentaires
+    return getPost(postId)
+  },
 }

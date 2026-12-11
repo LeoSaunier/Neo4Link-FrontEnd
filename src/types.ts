@@ -71,10 +71,24 @@ export interface AuthorSnapshot {
 
 /** Commentaire imbriqué dans le post (tableau `comments`). */
 export interface Comment {
+  comment_id?: string
   user_id: string
-  author_snapshot: AuthorSnapshot
+  /**
+   * Copie du nom de l'auteur. Le back ne l'enregistre pas (pour l'instant) dans les commentaires :
+   * quand elle manque, le front va chercher le nom avec GET /users/{user_id}.
+   */
+  author_snapshot?: AuthorSnapshot
   text: string
   created_at: string
+}
+
+/** Image ou vidéo jointe à un post (tableau `media`), stockée par le back dans son dossier `uploads`. */
+export interface Media {
+  /** Adresse du fichier, utilisable telle quelle dans <img src> (le front la complète pour le vrai back). */
+  url: string
+  type: 'image' | 'video'
+  mime_type: string
+  filename: string
 }
 
 export interface Post {
@@ -82,6 +96,8 @@ export interface Post {
   author_id: string
   author_snapshot: AuthorSnapshot
   content: { text: string }
+  /** Images et vidéos jointes (absent sur les anciens posts). */
+  media?: Media[]
   tags: string[]
   /** Identifiants des utilisateurs qui aiment ce post. */
   likes: string[]
@@ -89,12 +105,21 @@ export interface Post {
   created_at: string
 }
 
-/** Corps de POST /posts (schéma PostCreate du back). */
+/**
+ * Données d'une nouvelle publication. Le back attend un formulaire (multipart/form-data) :
+ * champs `author_id`, `text`, `tags` (répété pour chaque tag) et `files` (répété pour chaque fichier).
+ */
 export interface PostCreate {
   author_id: string
   text: string
   tags: string[]
+  /** Images (jpeg, png, gif, webp) ou vidéos (mp4, webm), 50 Mo maximum chacune. */
+  files?: File[]
 }
+
+/** Types de fichiers acceptés par le back (posts.py, ALLOWED_MIME_TYPES) et taille maximale. */
+export const ALLOWED_MEDIA_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp', 'video/mp4', 'video/webm']
+export const MAX_MEDIA_SIZE = 50 * 1024 * 1024
 
 /** Corps de POST /posts/{id}/comments (schéma CommentCreate du back). */
 export interface CommentCreate {

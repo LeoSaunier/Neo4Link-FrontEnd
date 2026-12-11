@@ -12,6 +12,10 @@ server {
     gzip on;
     gzip_types text/css application/javascript application/json image/svg+xml;
 
+    # Taille maximale d'une requête : nginx refuse par défaut au-delà de 1 Mo (erreur 413).
+    # Le back accepte des images et vidéos jusqu'à 50 Mo (posts.py, MAX_FILE_SIZE) : on s'aligne.
+    client_max_body_size 50m;
+
     # Le nom du back est résolu à chaque requête et non au démarrage :
     # nginx démarre même si le back n'est pas (encore) lancé, /api répond alors 502.
     resolver ${NGINX_LOCAL_RESOLVERS} valid=10s ipv6=off;
