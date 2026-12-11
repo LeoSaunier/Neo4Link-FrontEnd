@@ -146,6 +146,12 @@ Il n'y a **pas de 3ᵉ requête** pour les noms des auteurs : chaque post contie
 `author_snapshot: {username, full_name}`. La clé de jointure entre les deux bases est
 **l'identifiant utilisateur**, identique dans les deux.
 
+**Recherche par hashtag** : quand on tape dans « Rechercher par hashtag », le front attend 0,3 s sans
+nouvelle lettre (`useDebouncedValue`), puis redemande le fil au back avec `?tag=neo`. MongoDB ajoute
+alors une regex à la requête : `tags: {$regex: "^neo", $options: "i"}`. Appliquée à un tableau, elle
+garde un post dès qu'**un** de ses tags commence par « neo » (`#neo4j`, `#Neo4J`…), sans tenir compte
+des majuscules. La recherche porte sur tout le fil, et elle apparaît dans le panneau Coulisses.
+
 ### 4.5 Le document « post » : tout au même endroit
 
 Un post MongoDB contient sa copie de l'auteur, ses likes (`likes: [ids]`) et ses commentaires

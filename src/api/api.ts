@@ -31,7 +31,11 @@ export interface Neo4LinkApi {
   getFollowers(id: string): Promise<UserSummary[]>
   follow(id: string, targetId: string): Promise<void>
   unfollow(id: string, targetId: string): Promise<void>
-  getFeed(id: string, limit?: number): Promise<Post[]>
+  /**
+   * Fil d'actualité. `tag` (facultatif, sans « # ») ne garde que les posts dont un tag
+   * commence par ce texte, sans tenir compte des majuscules : c'est MongoDB qui filtre.
+   */
+  getFeed(id: string, limit?: number, tag?: string): Promise<Post[]>
   getSuggestions(id: string, limit?: number): Promise<Suggestion[]>
 
   // Publications (chaque action renvoie le post mis à jour)

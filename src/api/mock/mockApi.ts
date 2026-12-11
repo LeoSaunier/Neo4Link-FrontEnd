@@ -324,8 +324,8 @@ export const mockApi: Neo4LinkApi = {
       requireUser(targetId).stats.followers_count--
     }),
 
-  getFeed: (id, limit = 20) =>
-    simulate('GET', `/users/${id}/feed?limit=${limit}`, 200, (db) => {
+  getFeed: (id, limit = 20, tag) =>
+    simulate('GET', `/users/${id}/feed?limit=${limit}${tag ? `&tag=${encodeURIComponent(tag)}` : ''}`, 200, (db) => {
       // Étape 1 — Neo4j : de qui dois-je voir les posts ?
       db.neo4j('1. Qui est-ce que je suis ?', `MATCH (:User {id: "${id}"})-[:FOLLOWS]->(f:User)\nRETURN collect(f.id) AS ids`)
       requireNode(id)
@@ -334,12 +334,19 @@ export const mockApi: Neo4LinkApi = {
 
       // Étape 2 — MongoDB : leurs posts récents. Le nom de l'auteur est déjà dans author_snapshot,
       // donc pas besoin de relire la collection users.
+      // Avec un hashtag : regex sur le tableau `tags` (un post passe si UN de ses tags commence par le texte).
+      const tagFilter = tag ? `,\n  tags: { $regex: "^${tag}", $options: "i" }` : ''
       db.mongo(
-        '2. Leurs publications récentes',
-        `db.posts.find({ author_id: { $in: ${ids(followed)} } })\n  .sort({ created_at: -1 })\n  .limit(${limit})`,
+        tag ? `2. Leurs publications avec un tag commençant par « ${tag} »` : '2. Leurs publications récentes',
+        `db.posts.find({\n  author_id: { $in: ${ids(followed)} }${tagFilter}\n})\n  .sort({ created_at: -1 })\n  .limit(${limit})`,
       )
       const followedSet = new Set(followed)
-      return mongo.posts.filter((p) => followedSet.has(p.author_id)).sort(byDateDesc).slice(0, limit)
+      const prefix = tag?.toLowerCase()
+      return mongo.posts
+        .filter((p) => followedSet.has(p.author_id))
+        .filter((p) => !prefix || p.tags.some((t) => t.toLowerCase().startsWith(prefix)))
+        .sort(byDateDesc)
+        .slice(0, limit)
     }),
 
   getSuggestions: (id, limit = 10) =>

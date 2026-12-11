@@ -91,7 +91,7 @@ Légende des bases : 🟢 MongoDB · 🔵 Neo4j.
 | `GET` | `/users/{id}/followers` | 🟢 🔵 | — | `{user_id, followers: [{follower_id, follower_username}]}` |
 | `GET` | `/users/{id}/following` | 🟢 🔵 | — | `{user_id, following: [{following_id, following_username}]}` |
 | `GET` | `/users/{id}/suggestions` | 🟢 🔵 | — | `{user_id, suggestions: [{suggested_id, suggested_username}]}` (5 max) |
-| `GET` | `/users/{id}/feed?limit=20&tag=…` | 🔵 🟢 | — | liste de posts, plus récent d'abord (`tag` facultatif) |
+| `GET` | `/users/{id}/feed?limit=20&tag=…` | 🔵 🟢 | — | liste de posts, plus récent d'abord. `tag` facultatif, sans `#` : le front l'envoie pour la recherche par hashtag (voir section 5) |
 | `GET` | `/users/{id}/posts?limit=50` | 🟢 | — | liste de posts, plus récent d'abord |
 | `POST` | `/posts` | 🟢 | **formulaire** (voir ci-dessous) | post créé |
 | `GET` | `/posts/{id}` | 🟢 | — | post (`404` s'il n'existe pas) |
@@ -186,8 +186,19 @@ MATCH (user:User {id: $user_id}) OPTIONAL MATCH (user)-[:FOLLOWS]->(following:Us
 RETURN collect(DISTINCT following.id) AS following_ids
 ```
 ```js
-db.posts.find({ author_id: { $in: following_ids } /*, tags: /^tag$/i */ }).sort({ created_at: -1 }).limit(20)
+db.posts.find({ author_id: { $in: following_ids } }).sort({ created_at: -1 }).limit(20)
 ```
+
+**Recherche par hashtag** (`?tag=neo`) : le front l'envoie pendant la frappe (0,3 s après la dernière
+lettre) et attend les posts dont **un des tags commence** par le texte, majuscules ignorées
+(`neo` → `#neo`, `#neo4j`, `#Neo4J`). MongoDB applique la regex à chaque élément du tableau `tags` :
+
+```js
+db.posts.find({ author_id: { $in: following_ids }, tags: { $regex: "^neo", $options: "i" } })
+```
+
+⚠️ Le back utilise aujourd'hui `^neo$` (`mongo_repo.py`, `find_feed_posts`) : le `$` impose que le tag
+**finisse** aussi là, donc seul `#neo` est trouvé. Il faut retirer le `$` (voir section 6).
 
 ### `GET /users/{id}/suggestions` — les « amis d'amis »
 
@@ -226,10 +237,12 @@ db.posts.updateOne({ _id: id }, { $push: { comments: { comment_id, user_id, text
 
 ## 6. Points à régler côté back
 
-1. **Dates sans fuseau** : `tz_aware=True` dans `AsyncMongoClient` (le front compense déjà).
-2. **Nom de l'auteur dans les commentaires** : ajouter `author_snapshot`, comme pour les posts (le front compense
-   avec un appel `GET /users/{id}` par auteur).
-3. **Compteurs d'abonnés** : ne les modifier que si la relation a vraiment été créée ou supprimée.
+1. **Recherche par hashtag** : dans `mongo_repo.py` (`find_feed_posts`), remplacer
+   `f"^{re.escape(tag)}$"` par `f"^{re.escape(tag)}"` pour trouver les tags qui **commencent** par le texte.
+
+Réglés le 11/12 (commits `2ee18b3` et `39e6bee`) : dates avec fuseau (`tz_aware=True`), nom de l'auteur
+dans les nouveaux commentaires (`author_snapshot`), compteurs d'abonnés modifiés seulement si la relation
+change. Le front accepte les deux formats (anciens commentaires sans nom, anciennes dates sans fuseau).
 
 ---
 
