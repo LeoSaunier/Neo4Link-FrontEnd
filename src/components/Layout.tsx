@@ -4,6 +4,7 @@ import { USE_MOCK } from '../api'
 import { useCurrentUser } from '../context/currentUser'
 import { Avatar } from './Avatar'
 import { BackstagePanel } from './BackstagePanel'
+import { ErrorBoundary } from './ErrorBoundary'
 import { HomeIcon, LogoutIcon, SparklesIcon, TerminalIcon, UsersIcon } from './icons'
 
 // Mise en page commune à toutes les pages : barre du haut, contenu de la page (<Outlet />),
@@ -133,7 +134,26 @@ export function Layout() {
       <div className={`mx-auto flex max-w-7xl gap-6 px-4 py-6 ${panelOpen ? 'pb-[52vh] lg:pb-6' : ''}`}>
         <main className="min-w-0 flex-1">
           <div className="mx-auto max-w-2xl">
-            <Outlet />
+            {/* Si une page plante à l'affichage, on garde la barre du haut et les Coulisses,
+                et on affiche un message à la place de la page. Changer de page efface l'erreur. */}
+            <ErrorBoundary
+              resetKey={pathname}
+              fallback={(error, reset) => (
+                <div className="space-y-3 rounded-xl bg-red-50 px-4 py-4 text-sm text-red-700 ring-1 ring-red-200">
+                  <p className="font-semibold">Cette page n'a pas pu s'afficher.</p>
+                  <p>
+                    Le back a peut-être renvoyé un format que le front n'attend pas. Le panneau Coulisses montre la
+                    dernière réponse ; le détail technique est dans la console du navigateur.
+                  </p>
+                  <p className="font-mono text-xs">{error.message}</p>
+                  <button onClick={reset} className="rounded-lg bg-white px-3 py-1 font-medium ring-1 ring-red-200 hover:bg-red-100">
+                    Réessayer
+                  </button>
+                </div>
+              )}
+            >
+              <Outlet />
+            </ErrorBoundary>
           </div>
         </main>
 

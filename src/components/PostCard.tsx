@@ -3,10 +3,33 @@ import { Link } from 'react-router'
 import { api } from '../api'
 import { useCurrentUser } from '../context/currentUser'
 import { errorMessage, timeAgo } from '../lib/format'
-import type { Post } from '../types'
+import { useAsync } from '../lib/useAsync'
+import { fetchUserName } from '../lib/userNames'
+import type { Comment, Post } from '../types'
 import { Avatar } from './Avatar'
+import { ErrorBoundary } from './ErrorBoundary'
 import { CodeIcon, HeartIcon } from './icons'
+import { PostMedia } from './PostMedia'
 import { Card } from './ui'
+
+/**
+ * Un post, protégé par un périmètre d'erreur : si ce post ne peut pas s'afficher
+ * (format inattendu renvoyé par le back), seul lui est remplacé par un message.
+ */
+export function PostCard({ post }: { post: Post }) {
+  return (
+    <ErrorBoundary
+      resetKey={post}
+      fallback={(error) => (
+        <Card className="px-4 py-3 text-sm text-red-700">
+          Ce post ne peut pas s'afficher ({error.message}).
+        </Card>
+      )}
+    >
+      <PostCardContent post={post} />
+    </ErrorBoundary>
+  )
+}
 
 /**
  * Affiche une publication, avec ses « j'aime » et ses commentaires.
@@ -17,7 +40,7 @@ import { Card } from './ui'
  * Le post est gardé dans un état local : après un j'aime ou un commentaire, le back renvoie
  * le post mis à jour, qui remplace l'ancien.
  */
-export function PostCard({ post: initialPost }: { post: Post }) {
+function PostCardContent({ post: initialPost }: { post: Post }) {
   const { user } = useCurrentUser()
   const [post, setPost] = useState(initialPost)
   const [showComments, setShowComments] = useState(false)
@@ -58,6 +81,8 @@ export function PostCard({ post: initialPost }: { post: Post }) {
         </header>
 
         <p className="mt-3 whitespace-pre-line text-slate-800">{post.content.text}</p>
+
+        <PostMedia media={post.media ?? []} />
 
         {post.tags.length > 0 && (
           <p className="mt-2 flex flex-wrap gap-2 text-sm">
@@ -132,18 +157,7 @@ function Comments({ post, onUpdated }: { post: Post; onUpdated: (post: Post) => 
   return (
     <div className="mt-3 space-y-3">
       {post.comments.map((comment, i) => (
-        <div key={i} className="flex gap-2">
-          <Avatar id={comment.user_id} name={comment.author_snapshot.full_name} size="xs" />
-          <div className="min-w-0 flex-1 rounded-lg bg-slate-50 px-3 py-2 text-sm">
-            <p>
-              <Link to={`/users/${comment.user_id}`} className="font-semibold text-slate-900 hover:underline">
-                {comment.author_snapshot.full_name}
-              </Link>{' '}
-              <span className="text-xs text-slate-400">{timeAgo(comment.created_at)}</span>
-            </p>
-            <p className="whitespace-pre-line text-slate-700">{comment.text}</p>
-          </div>
-        </div>
+        <CommentItem key={comment.comment_id ?? i} comment={comment} />
       ))}
       {user && (
         <form onSubmit={handleSubmit} className="flex gap-2">
@@ -164,6 +178,35 @@ function Comments({ post, onUpdated }: { post: Post; onUpdated: (post: Post) => 
         </form>
       )}
       {error && <p className="text-xs text-red-600">{error}</p>}
+    </div>
+  )
+}
+
+/**
+ * Un commentaire. Le nom de l'auteur vient de `author_snapshot` s'il existe ; sinon (format actuel
+ * du back, qui n'enregistre que `user_id`), c'est mon propre nom, ou il est cherché avec GET /users/{id}.
+ */
+function CommentItem({ comment }: { comment: Comment }) {
+  const { user: me } = useCurrentUser()
+  const knownName = comment.author_snapshot?.full_name ?? (me?._id === comment.user_id ? me.profile.full_name : undefined)
+  const fetched = useAsync(
+    () => (knownName ? Promise.resolve(knownName) : fetchUserName(comment.user_id)),
+    [comment.user_id, knownName],
+  )
+  const name = knownName ?? fetched.data ?? '…'
+
+  return (
+    <div className="flex gap-2">
+      <Avatar id={comment.user_id} name={name} size="xs" />
+      <div className="min-w-0 flex-1 rounded-lg bg-slate-50 px-3 py-2 text-sm">
+        <p>
+          <Link to={`/users/${comment.user_id}`} className="font-semibold text-slate-900 hover:underline">
+            {name}
+          </Link>{' '}
+          <span className="text-xs text-slate-400">{timeAgo(comment.created_at)}</span>
+        </p>
+        <p className="whitespace-pre-line text-slate-700">{comment.text}</p>
+      </div>
     </div>
   )
 }

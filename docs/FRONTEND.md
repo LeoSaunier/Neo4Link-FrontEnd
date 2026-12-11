@@ -71,8 +71,10 @@ src/
 ├── components/              Briques d'interface réutilisables
 │   ├── Layout.tsx           Barre du haut + contenu + panneau Coulisses
 │   ├── BackstagePanel.tsx   Le panneau « Coulisses »
-│   ├── PostCard.tsx         Un post : texte, j'aime, commentaires, document MongoDB
-│   ├── PostComposer.tsx     Formulaire de publication
+│   ├── PostCard.tsx         Un post : texte, images, j'aime, commentaires, document MongoDB
+│   ├── PostMedia.tsx        Images et vidéos d'un post
+│   ├── PostComposer.tsx     Formulaire de publication (texte, tags, images ou vidéos)
+│   ├── ErrorBoundary.tsx    Remplace un morceau qui plante par un message, au lieu d'une page blanche
 │   ├── FollowButton.tsx     Bouton Suivre / Abonné
 │   ├── UserCard.tsx, Avatar.tsx, RequireUser.tsx
 │   └── ui.tsx, icons.tsx    Petits composants (badges, boutons, icônes…)
@@ -164,8 +166,14 @@ db.posts.updateOne({_id, likes: userId}, {$pull: {likes: userId}})
 Le back répond seulement `"liked"` ou `"unliked"`. Le front relit donc le post (`GET /posts/{id}`)
 pour afficher la vraie liste des likes.
 
-**Commenter** (route pas encore écrite côté back) :
-`findOneAndUpdate({_id}, {$push: {comments: {...}}})`.
+**Commenter** : `updateOne({_id}, {$push: {comments: {comment_id, user_id, text, created_at}}})`.
+Le back renvoie le commentaire seul, sans le nom de son auteur : le front relit le post, puis affiche
+le nom de chaque auteur (le sien, ou celui obtenu une seule fois par `GET /users/{id}`).
+
+**Publier avec des images** : le back reçoit un **formulaire** (`multipart/form-data`) et non du JSON,
+car le JSON ne sait pas transporter de fichiers. Il écrit chaque fichier dans son dossier `uploads/` et
+n'enregistre dans MongoDB que sa description (`media: [{url, type, mime_type, filename}]`). Le document
+reste petit, et les fichiers lourds restent hors de la base.
 
 ### 4.6 Les compteurs d'abonnés : une copie à tenir à jour
 
@@ -182,8 +190,9 @@ db.users.updateOne({_id: b}, {$inc: {"stats.followers_count": 1}})
 ```
 
 Les compteurs ne doivent être incrémentés **que si la relation n'existait pas déjà** (sinon ils dériveraient).
-⚠️ Pour l'instant, le back ne fait que la partie Neo4j : la mise à jour des compteurs lui a été demandée.
-L'API simulée, elle, fait les deux (les requêtes MongoDB sont marquées « à ajouter côté back »).
+Le back fait les deux. ⚠️ Il modifie toutefois les compteurs même quand la relation existait déjà (ou
+n'existait pas, au désabonnement) : c'est signalé dans `docs/API_CONTRACT.md`. L'API simulée, elle,
+vérifie d'abord l'existence de la relation.
 Sur la page profil, les compteurs portent la pastille MongoDB, les listes d'abonnés viennent de Neo4j.
 
 ### 4.7 Les suggestions « amis d'amis »
@@ -212,6 +221,20 @@ const feed = useAsync(() => api.getFeed(user._id), [user._id, graphVersion])
 Le tableau `[user._id, graphVersion]` dit quand recharger. `graphVersion` est un compteur du contexte
 utilisateur, augmenté à chaque abonnement / désabonnement : les pages qui dépendent du graphe
 se mettent à jour d'elles-mêmes.
+
+### 4.8 bis Les dates et le décalage d'une heure
+
+MongoDB stocke les dates en UTC. Mais PyMongo les relit sans fuseau horaire, et le back envoie donc
+`"2026-12-11T21:46:49.310000"` au lieu de `"…+00:00"`. Un navigateur lit une date sans fuseau comme une
+heure **locale** : en France (UTC+1 l'hiver), un post publié à l'instant affichait « il y a 1 heure ».
+`realApi.ts` ajoute donc `Z` (= UTC) aux dates sans fuseau (fonction `asUtc`). Les dates qui ont déjà un
+fuseau, comme celles du seed, ne sont pas touchées.
+
+### 4.8 ter Une erreur ne rend plus la page blanche
+
+Si un composant React plante pendant l'affichage (par exemple quand le back change un format), React
+efface par défaut toute l'application. `ErrorBoundary.tsx` est un « périmètre d'erreur » : autour de
+chaque page et de chaque post, il remplace seulement le morceau fautif par un message.
 
 ### 4.9 Pourquoi un proxy Vite ?
 

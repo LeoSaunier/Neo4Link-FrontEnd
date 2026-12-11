@@ -206,10 +206,11 @@ export const seedPosts: Post[] = POSTS.map(([author, ago, text, tags, likesCount
     content: { text },
     tags,
     likes: likesFor(i, authorId, likesCount),
+    // Format du back : le commentaire ne contient que l'identifiant de son auteur, pas son nom
     comments: comments.map(
-      ([commenter, commentText, after]): Comment => ({
+      ([commenter, commentText, after], j): Comment => ({
+        comment_id: `c_${String(i + 1).padStart(3, '0')}_${j + 1}`,
         user_id: `u_${commenter}`,
-        author_snapshot: snapshotOf(`u_${commenter}`),
         text: commentText,
         created_at: hoursAgo(ago - after),
       }),
