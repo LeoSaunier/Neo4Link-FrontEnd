@@ -10,19 +10,16 @@ import { useAsync } from '../lib/useAsync'
 import { useDebouncedValue } from '../lib/useDebouncedValue'
 import type { Post } from '../types'
 
-/** « #Neo4j » -> « Neo4j » : le back attend le tag sans dièse (il ignore les majuscules). */
-const normalizeTag = (tag: string) => tag.trim().replace(/^#/, '').trim()
-
 /**
  * Fil d'actualité : GET /users/{id}/feed — Neo4j choisit les auteurs, MongoDB fournit les posts.
  * La recherche par hashtag est faite par le back (GET /users/{id}/feed?tag=neo) : MongoDB ne renvoie
- * que les posts dont un tag commence par le texte tapé. Elle porte donc sur tout le fil, pas
- * seulement sur les posts déjà affichés.
+ * que les posts dont un tag contient le texte tapé. Le front envoie ce texte tel quel : c'est le back
+ * qui retire le « # » et ignore les majuscules.
  */
 export function FeedPage() {
   const { user, graphVersion, followingIds } = useLoggedUser()
   const [tagQuery, setTagQuery] = useState('')
-  const searchedTag = normalizeTag(tagQuery)
+  const searchedTag = tagQuery.trim()
   // On attend 0,3 s sans nouvelle lettre avant d'interroger le back (une requête au lieu d'une par touche)
   const debouncedTag = useDebouncedValue(searchedTag)
 
@@ -48,8 +45,8 @@ export function FeedPage() {
             db: 'mongodb',
             text: (
               <>
-                Avec un hashtag, MongoDB ne garde que les posts dont un tag commence par le texte :{' '}
-                <code>tags: &#123;$regex: "^neo", $options: "i"&#125;</code>
+                Avec un hashtag, MongoDB ne garde que les posts dont un tag contient le texte :{' '}
+                <code>tags: &#123;$regex: "neo", $options: "i"&#125;</code>
               </>
             ),
           },
@@ -90,7 +87,7 @@ export function FeedPage() {
         </span>
         {searchedTag && (
           <span className="mt-1 block text-xs font-normal text-slate-500">
-            {searching ? 'Recherche…' : `Posts avec un tag commençant par « ${debouncedTag} »`}
+            {searching ? 'Recherche…' : `Posts avec un tag contenant « ${debouncedTag} »`}
           </span>
         )}
       </label>
@@ -100,7 +97,7 @@ export function FeedPage() {
       {feed.data?.length === 0 &&
         (debouncedTag ? (
           <EmptyState title="Aucune publication pour ce hashtag">
-            Aucun tag ne commence par « {debouncedTag} ». Essayez un autre début de tag ou effacez la recherche.
+            Aucun tag ne contient « {debouncedTag} ». Essayez un autre tag ou effacez la recherche.
           </EmptyState>
         ) : (
           <EmptyState title="Votre fil est vide">

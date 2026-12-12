@@ -1,6 +1,6 @@
 # Contrat d'API — Neo4Link
 
-> **Ce document décrit le back tel qu'il est** : dépôt `Neo4Link-BackEnd`, `main` au commit `61ad5ce`
+> **Ce document décrit le back tel qu'il est** : dépôt `Neo4Link-BackEnd`, `main` au commit `0dcf01a`
 > (11/12/2026). Toutes les routes utilisées par le front existent maintenant.
 >
 > Côté front, toutes les URL et toutes les conversions de format sont dans
@@ -14,7 +14,7 @@
 | --- | --- |
 | Base URL | `http://localhost:8000` (voir `VITE_API_TARGET`). Le front passe par le proxy (`/api/...` → back) : Vite en développement, nginx dans le conteneur Docker |
 | Identifiants | Champ `_id`, comme dans MongoDB. Utilisateurs : `u_` + 8 caractères hexadécimaux ; posts : `p_...` ; commentaires : `c_...`. Même identifiant utilisateur dans MongoDB (`_id`) et Neo4j (`(:User {id})`) |
-| Dates | ISO 8601 en UTC. ⚠️ Les dates enregistrées par le back (posts et commentaires créés via l'API) reviennent **sans fuseau** (`2026-12-11T21:46:49.310000`) : le front leur ajoute `Z` (voir section 4) |
+| Dates | ISO 8601 en UTC. Le back les renvoie avec leur fuseau depuis le commit `2ee18b3` ; si une date arrive sans fuseau, le front la lit quand même comme de l'UTC (voir section 4) |
 | Erreurs | Format FastAPI : `{"detail": "message"}` (`401`, `404`, `409`, `413`, `415`, `422`, `503`) |
 | Identité de l'utilisateur | Le back renvoie un jeton JWT à la connexion, mais **aucune route ne le vérifie**. Les routes reçoivent l'identifiant de l'utilisateur dans l'URL ou le corps |
 | Mot de passe | Jamais renvoyé : le back retire `password_hash` |
@@ -70,9 +70,8 @@ Le back les met à jour à chaque abonnement / désabonnement.
 - `author_snapshot` : copie du nom de l'auteur dans le post (le fil s'affiche sans relire `users`).
 - `media` : images (jpeg, png, gif, webp) et vidéos (mp4, webm), 50 Mo maximum chacune. Absent sur les posts du seed.
 - `likes` : identifiants des utilisateurs qui aiment le post ; `likes_count` est calculé par le back à la lecture.
-- `comments` : commentaires imbriqués, **sans le nom de l'auteur** (seulement `user_id`). Le front va chercher
-  le nom avec `GET /users/{user_id}` (une fois par personne). Proposition pour le back : ajouter un
-  `author_snapshot` au commentaire, comme pour les posts.
+- `comments` : commentaires imbriqués, avec une copie du nom de l'auteur (`author_snapshot`) depuis le commit
+  `39e6bee`. Pour les commentaires plus anciens, sans ce nom, le front va le chercher avec `GET /users/{user_id}`.
 
 ---
 
@@ -91,7 +90,7 @@ Légende des bases : 🟢 MongoDB · 🔵 Neo4j.
 | `GET` | `/users/{id}/followers` | 🟢 🔵 | — | `{user_id, followers: [{follower_id, follower_username}]}` |
 | `GET` | `/users/{id}/following` | 🟢 🔵 | — | `{user_id, following: [{following_id, following_username}]}` |
 | `GET` | `/users/{id}/suggestions` | 🟢 🔵 | — | `{user_id, suggestions: [{suggested_id, suggested_username}]}` (5 max) |
-| `GET` | `/users/{id}/feed?limit=20&tag=…` | 🔵 🟢 | — | liste de posts, plus récent d'abord. `tag` facultatif, sans `#` : le front l'envoie pour la recherche par hashtag (voir section 5) |
+| `GET` | `/users/{id}/feed?limit=20&tag=…` | 🔵 🟢 | — | liste de posts, plus récent d'abord. `tag` facultatif, avec ou sans `#` (le back le retire) : recherche par hashtag (voir section 5) |
 | `GET` | `/users/{id}/posts?limit=50` | 🟢 | — | liste de posts, plus récent d'abord |
 | `POST` | `/posts` | 🟢 | **formulaire** (voir ci-dessous) | post créé |
 | `GET` | `/posts/{id}` | 🟢 | — | post (`404` s'il n'existe pas) |
@@ -146,8 +145,8 @@ class CommentCreate(BaseModel):     # JSON
 **Pourquoi le décalage d'une heure ?** Le back enregistre `datetime.now(timezone.utc)` : MongoDB le stocke
 bien en UTC, mais PyMongo le relit sans fuseau, et FastAPI l'envoie donc sans `Z` ni `+00:00`. Un navigateur
 lit une date sans fuseau comme une heure **locale** : en France (UTC+1 l'hiver), le post paraît publié une
-heure plus tôt. Correction côté back possible : `AsyncMongoClient(MONGO_URI, tz_aware=True)` dans
-`databases.py` ; la correction du front reste sans effet sur une date qui a déjà son fuseau.
+heure plus tôt. Corrigé à la source depuis le commit `2ee18b3` (`AsyncMongoClient(MONGO_URI, tz_aware=True)`
+dans `databases.py`) ; la correction du front reste sans effet sur une date qui a déjà son fuseau.
 
 ---
 
@@ -176,8 +175,7 @@ MATCH (u1:User {id: $user_id}), (u2:User {id: $target_user_id}) MERGE (u1)-[:FOL
 db.users.updateOne({ _id: target_id }, { $inc: { "stats.followers_count": 1 } })
 db.users.updateOne({ _id: id },        { $inc: { "stats.following_count": 1 } })
 ```
-⚠️ Le back incrémente les compteurs même si la relation existait déjà (et décrémente au désabonnement
-même si elle n'existait pas) : les compteurs peuvent dériver.
+Les compteurs ne changent que si la relation a vraiment été créée (ou supprimée, au désabonnement).
 
 ### `GET /users/{id}/feed` — Neo4j puis MongoDB
 
@@ -190,15 +188,15 @@ db.posts.find({ author_id: { $in: following_ids } }).sort({ created_at: -1 }).li
 ```
 
 **Recherche par hashtag** (`?tag=neo`) : le front l'envoie pendant la frappe (0,3 s après la dernière
-lettre) et attend les posts dont **un des tags commence** par le texte, majuscules ignorées
-(`neo` → `#neo`, `#neo4j`, `#Neo4J`). MongoDB applique la regex à chaque élément du tableau `tags` :
+lettre), tel que l'utilisateur l'a tapé. Le back retire le `#` éventuel et renvoie les posts dont **un des
+tags contient** le texte, majuscules ignorées (`neo` → `#neo4j`, `#Neo4J` ; `db` → `#mongodb`).
+MongoDB applique la regex à chaque élément du tableau `tags` :
 
 ```js
-db.posts.find({ author_id: { $in: following_ids }, tags: { $regex: "^neo", $options: "i" } })
+db.posts.find({ author_id: { $in: following_ids }, tags: { $regex: "neo", $options: "i" } })
 ```
 
-⚠️ Le back utilise aujourd'hui `^neo$` (`mongo_repo.py`, `find_feed_posts`) : le `$` impose que le tag
-**finisse** aussi là, donc seul `#neo` est trouvé. Il faut retirer le `$` (voir section 6).
+Le front ne filtre rien lui-même : toute la recherche est dans le back (`users.py` et `mongo_repo.py`).
 
 ### `GET /users/{id}/suggestions` — les « amis d'amis »
 
@@ -237,12 +235,11 @@ db.posts.updateOne({ _id: id }, { $push: { comments: { comment_id, user_id, text
 
 ## 6. Points à régler côté back
 
-1. **Recherche par hashtag** : dans `mongo_repo.py` (`find_feed_posts`), remplacer
-   `f"^{re.escape(tag)}$"` par `f"^{re.escape(tag)}"` pour trouver les tags qui **commencent** par le texte.
+Rien de bloquant connu.
 
-Réglés le 11/12 (commits `2ee18b3` et `39e6bee`) : dates avec fuseau (`tz_aware=True`), nom de l'auteur
-dans les nouveaux commentaires (`author_snapshot`), compteurs d'abonnés modifiés seulement si la relation
-change. Le front accepte les deux formats (anciens commentaires sans nom, anciennes dates sans fuseau).
+Réglés le 11/12 (commits `2ee18b3`, `39e6bee` et `0dcf01a`) : dates avec fuseau (`tz_aware=True`), nom de
+l'auteur dans les nouveaux commentaires (`author_snapshot`), compteurs d'abonnés modifiés seulement si la
+relation change, recherche par hashtag partielle (« contient »). Le front accepte les deux formats (anciens commentaires sans nom, anciennes dates sans fuseau).
 
 ---
 
