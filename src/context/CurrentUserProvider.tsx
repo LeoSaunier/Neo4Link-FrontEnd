@@ -6,7 +6,8 @@ import { CurrentUserContext, type CurrentUserValue } from './currentUser'
 
 // Après la connexion, l'identifiant de l'utilisateur est gardé dans le navigateur (localStorage)
 // pour que la session survive à un rechargement de la page.
-// Le back n'utilise pas de jeton : les requêtes envoient simplement cet identifiant (author_id, user_id).
+// Le back renvoie un jeton JWT à la connexion, mais aucune de ses routes ne le vérifie : le front ne s'en
+// sert donc pas, et les requêtes envoient simplement cet identifiant (author_id, user_id).
 const STORAGE_KEY = 'neo4link.currentUserId'
 
 function readStoredId(): string | null {

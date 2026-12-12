@@ -82,7 +82,7 @@ export function LoginPage() {
         </p>
         {demoAccounts.error && <p className="text-sm text-slate-500">Liste des comptes indisponible ({demoAccounts.error.message}).</p>}
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          {/* On se repère au nom d'utilisateur (unique) : la liste du back ne contient pas encore `_id`. */}
+          {/* On se repère au nom d'utilisateur (unique) : c'est lui qui sert à se connecter. */}
           {demoAccounts.data?.map((u) => (
             <button
               key={u.username}

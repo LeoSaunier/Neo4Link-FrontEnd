@@ -42,8 +42,8 @@ Le front appelle `/api/...` ; le serveur de développement Vite retransmet vers 
 (voir `vite.config.ts`).
 
 La connexion rapide utilise par défaut le même mot de passe de démo que le seed du back
-(`backend/seed.py`). Les routes que le back n'a pas encore sont listées dans
-[`docs/API_CONTRACT.md`](docs/API_CONTRACT.md) : les pages correspondantes afficheront une erreur.
+(`backend/seed.py`). Les routes du back et leurs formats sont décrits dans
+[`docs/API_CONTRACT.md`](docs/API_CONTRACT.md).
 
 ## Docker
 

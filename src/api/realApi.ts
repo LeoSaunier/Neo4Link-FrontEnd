@@ -91,8 +91,9 @@ const enc = encodeURIComponent
 // ---------------------------------------------------------------------------
 
 /**
- * GET /users/{id} : le back retire le champ `_id` de sa réponse.
- * On le remet, puisqu'on connaît l'identifiant demandé.
+ * GET /users/{id} : le profil complet, sans le hash du mot de passe.
+ * Le back renvoie maintenant `_id`, ce qui n'était pas le cas au début du projet. On le remet quand même
+ * par sécurité : c'est l'identifiant demandé, donc la valeur est la même.
  */
 async function getUser(id: string): Promise<User> {
   const user = await request<Omit<User, '_id'>>('GET', `/users/${enc(id)}`)
@@ -195,13 +196,13 @@ function toUserSummary(id: string, username: string): UserSummary {
   return { _id: id, username, profile: { full_name: '', bio: '' } }
 }
 
-// Toutes les URL du back sont ici. Voir docs/API_CONTRACT.md pour le statut de chaque route
-// (certaines n'existent pas encore côté back : si le back choisit une autre URL, c'est la seule ligne à changer).
+// Toutes les URL du back sont dans ce fichier : si le back en change une, il n'y a que lui à modifier.
+// Toutes ces routes existent côté back. Leur format est décrit dans docs/API_CONTRACT.md.
 export const realApi: Neo4LinkApi = {
   register: (input: RegisterRequest) => request<User>('POST', '/auth/register', input),
   login,
 
-  // Attention : le back ne renvoie pas encore `_id` dans cette liste (voir docs/API_CONTRACT.md)
+  // Profils sans le hash du mot de passe (le back en renvoie 50 au maximum par défaut)
   listUsers: () => request<UserSummary[]>('GET', '/users'),
   getUser,
   getUserPosts: (id) => getPostList(`/users/${enc(id)}/posts`),
