@@ -116,7 +116,8 @@ async function login(input: LoginRequest): Promise<User> {
 /**
  * Corrige le décalage d'une heure sur les dates.
  *
- * MongoDB stocke les dates en UTC, mais PyMongo les renvoie sans l'indiquer : le back envoie
+ * Le back envoie maintenant ses dates avec leur fuseau (tz_aware=True) : cette fonction reste une sécurité.
+ * Avant, MongoDB stockait bien les dates en UTC, mais PyMongo les renvoyait sans l'indiquer : le back envoyait
  * "2026-12-11T21:46:49.310000" au lieu de "2026-12-11T21:46:49.310000+00:00". Or une date sans
  * fuseau horaire est lue par le navigateur comme une heure LOCALE : en France (UTC+1 l'hiver),
  * le post semble donc publié une heure plus tôt (« il y a 1 heure » juste après l'avoir publié).
@@ -209,18 +210,12 @@ export const realApi: Neo4LinkApi = {
   getFollowing: async (id) => {
     const { following } = await request<FollowingResponse>('GET', `/users/${enc(id)}/following`)
 
-    return following.map((entry) => {
-      const [userId, username] = Array.isArray(entry) ? entry : [entry.following_id, entry.following_username]
-      return toUserSummary(userId, username)
-    })
+    return following.map((u) => toUserSummary(u.following_id, u.following_username))
   },
   getFollowers: async (id) => {
     const { followers } = await request<FollowersResponse>('GET', `/users/${enc(id)}/followers`)
 
-    return followers.map((entry) => {
-      const [userId, username] = Array.isArray(entry) ? entry : [entry.follower_id, entry.follower_username]
-      return toUserSummary(userId, username)
-    })
+    return followers.map((u) => toUserSummary(u.follower_id, u.follower_username))
   },
   follow: async (id, targetId) => {
     await request<unknown>('POST', `/users/${enc(id)}/follow/${enc(targetId)}`)
@@ -237,10 +232,7 @@ export const realApi: Neo4LinkApi = {
   getSuggestions: async (id, limit = 10) => {
     const { suggestions } = await request<SuggestionsResponse>('GET', `/users/${enc(id)}/suggestions?limit=${limit}`)
 
-    return suggestions.map((entry) => {
-      const [userId, username] = Array.isArray(entry) ? entry : [entry.suggested_id, entry.suggested_username]
-      return { user: toUserSummary(userId, username) }
-    })
+    return suggestions.map((u) => ({ user: toUserSummary(u.suggested_id, u.suggested_username) }))
   },
   createPost,
   // Même route pour aimer et ne plus aimer : c'est le back qui bascule

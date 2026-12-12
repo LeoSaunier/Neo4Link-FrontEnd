@@ -183,8 +183,8 @@ function Comments({ post, onUpdated }: { post: Post; onUpdated: (post: Post) => 
 }
 
 /**
- * Un commentaire. Le nom de l'auteur vient de `author_snapshot` s'il existe ; sinon (format actuel
- * du back, qui n'enregistre que `user_id`), c'est mon propre nom, ou il est cherché avec GET /users/{id}.
+ * Un commentaire. Le nom de l'auteur vient de `author_snapshot` s'il existe ; sinon (anciens
+ * commentaires, qui n'ont que `user_id`), c'est mon propre nom, ou il est cherché avec GET /users/{id}.
  */
 function CommentItem({ comment }: { comment: Comment }) {
   const { user: me } = useCurrentUser()
