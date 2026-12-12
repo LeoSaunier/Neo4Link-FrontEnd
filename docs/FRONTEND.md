@@ -148,8 +148,8 @@ Il n'y a **pas de 3ᵉ requête** pour les noms des auteurs : chaque post contie
 
 **Recherche par hashtag** : quand on tape dans « Rechercher par hashtag », le front attend 0,3 s sans
 nouvelle lettre (`useDebouncedValue`), puis redemande le fil au back avec `?tag=neo`. MongoDB ajoute
-alors une regex à la requête : `tags: {$regex: "^neo", $options: "i"}`. Appliquée à un tableau, elle
-garde un post dès qu'**un** de ses tags commence par « neo » (`#neo4j`, `#Neo4J`…), sans tenir compte
+alors une regex à la requête : `tags: {$regex: "neo", $options: "i"}`. Appliquée à un tableau, elle
+garde un post dès qu'**un** de ses tags contient « neo » (`#neo4j`, `#Neo4J`…), sans tenir compte
 des majuscules. La recherche porte sur tout le fil, et elle apparaît dans le panneau Coulisses.
 
 ### 4.5 Le document « post » : tout au même endroit
@@ -173,8 +173,8 @@ Le back répond seulement `"liked"` ou `"unliked"`. Le front relit donc le post 
 pour afficher la vraie liste des likes.
 
 **Commenter** : `updateOne({_id}, {$push: {comments: {comment_id, user_id, text, created_at}}})`.
-Le back renvoie le commentaire seul, sans le nom de son auteur : le front relit le post, puis affiche
-le nom de chaque auteur (le sien, ou celui obtenu une seule fois par `GET /users/{id}`).
+Le back renvoie le commentaire seul : le front relit donc le post. Chaque commentaire contient une copie du
+nom de son auteur ; pour les plus anciens, qui ne l'ont pas, le front la demande avec `GET /users/{id}`.
 
 **Publier avec des images** : le back reçoit un **formulaire** (`multipart/form-data`) et non du JSON,
 car le JSON ne sait pas transporter de fichiers. Il écrit chaque fichier dans son dossier `uploads/` et
@@ -196,9 +196,7 @@ db.users.updateOne({_id: b}, {$inc: {"stats.followers_count": 1}})
 ```
 
 Les compteurs ne doivent être incrémentés **que si la relation n'existait pas déjà** (sinon ils dériveraient).
-Le back fait les deux. ⚠️ Il modifie toutefois les compteurs même quand la relation existait déjà (ou
-n'existait pas, au désabonnement) : c'est signalé dans `docs/API_CONTRACT.md`. L'API simulée, elle,
-vérifie d'abord l'existence de la relation.
+Le back vérifie donc d'abord que la relation a vraiment été créée (ou supprimée), et l'API simulée fait pareil.
 Sur la page profil, les compteurs portent la pastille MongoDB, les listes d'abonnés viennent de Neo4j.
 
 ### 4.7 Les suggestions « amis d'amis »

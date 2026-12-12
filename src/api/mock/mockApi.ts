@@ -334,17 +334,18 @@ export const mockApi: Neo4LinkApi = {
 
       // Étape 2 — MongoDB : leurs posts récents. Le nom de l'auteur est déjà dans author_snapshot,
       // donc pas besoin de relire la collection users.
-      // Avec un hashtag : regex sur le tableau `tags` (un post passe si UN de ses tags commence par le texte).
-      const tagFilter = tag ? `,\n  tags: { $regex: "^${tag}", $options: "i" }` : ''
+      // Avec un hashtag : regex sur le tableau `tags` (un post passe si UN de ses tags contient le texte).
+      // Comme le back, on retire d'abord le « # » éventuel.
+      const wanted = tag?.trim().replace(/^#+/, '').trim()
+      const tagFilter = wanted ? `,\n  tags: { $regex: "${wanted}", $options: "i" }` : ''
       db.mongo(
-        tag ? `2. Leurs publications avec un tag commençant par « ${tag} »` : '2. Leurs publications récentes',
+        wanted ? `2. Leurs publications avec un tag contenant « ${wanted} »` : '2. Leurs publications récentes',
         `db.posts.find({\n  author_id: { $in: ${ids(followed)} }${tagFilter}\n})\n  .sort({ created_at: -1 })\n  .limit(${limit})`,
       )
       const followedSet = new Set(followed)
-      const prefix = tag?.toLowerCase()
       return mongo.posts
         .filter((p) => followedSet.has(p.author_id))
-        .filter((p) => !prefix || p.tags.some((t) => t.toLowerCase().startsWith(prefix)))
+        .filter((p) => !wanted || p.tags.some((t) => t.toLowerCase().includes(wanted.toLowerCase())))
         .sort(byDateDesc)
         .slice(0, limit)
     }),
