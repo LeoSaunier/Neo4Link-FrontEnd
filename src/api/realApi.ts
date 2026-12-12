@@ -227,7 +227,12 @@ export const realApi: Neo4LinkApi = {
   unfollow: async (id, targetId) => {
     await request<unknown>('DELETE', `/users/${enc(id)}/follow/${enc(targetId)}`)
   },
-  getFeed: (id, limit = 20) => getPostList(`/users/${enc(id)}/feed?limit=${limit}`),
+  getFeed: (id, limit = 20, tag) => {
+    // ?limit=20&tag=neo : la recherche par hashtag est faite par le back (regex MongoDB sur `tags`)
+    const params = new URLSearchParams({ limit: String(limit) })
+    if (tag) params.set('tag', tag)
+    return getPostList(`/users/${enc(id)}/feed?${params}`)
+  },
   getSuggestions: async (id, limit = 10) => {
     const { suggestions } = await request<SuggestionsResponse>('GET', `/users/${enc(id)}/suggestions?limit=${limit}`)
 
