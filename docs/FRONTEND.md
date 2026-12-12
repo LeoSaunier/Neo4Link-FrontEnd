@@ -66,6 +66,8 @@ src/
 │
 ├── lib/
 │   ├── useAsync.ts          Hook maison : charger des données + états loading / error
+│   ├── useDebouncedValue.ts Attend la fin de la frappe avant de lancer la recherche par hashtag
+│   ├── userNames.ts         Noms des auteurs pour les anciens commentaires, qui n'en ont pas de copie
 │   └── format.ts            Dates relatives, pluriels…
 │
 ├── components/              Briques d'interface réutilisables
@@ -115,8 +117,11 @@ const neo4j = { nodes, follows }        // nœuds (:User {id, username}) et rela
 ```
 
 Chaque méthode interroge ces deux « bases » dans le même ordre que le back, et note la requête
-Cypher / MQL équivalente. Le panneau Coulisses affiche donc, en mode simulé, **les requêtes que le
-back exécute**. Les durées par requête ne sont pas affichées en mode simulé, car elles ne seraient pas réelles.
+Cypher / MQL équivalente. Le panneau Coulisses affiche donc, en mode simulé, **l'équivalent des requêtes du
+back**. Les durées par requête ne sont pas affichées en mode simulé, car elles ne seraient pas réelles.
+
+**Avec le vrai back, le panneau ne montre que les appels HTTP** : le back n'envoie pas le détail de ses
+requêtes. Il pourrait le faire avec l'en-tête optionnel `X-Db-Trace` (voir `API_CONTRACT.md`, partie 7).
 
 ### 4.3 Inscription : double écriture avec retour arrière
 
@@ -172,7 +177,7 @@ db.posts.updateOne({_id, likes: userId}, {$pull: {likes: userId}})
 Le back répond seulement `"liked"` ou `"unliked"`. Le front relit donc le post (`GET /posts/{id}`)
 pour afficher la vraie liste des likes.
 
-**Commenter** : `updateOne({_id}, {$push: {comments: {comment_id, user_id, text, created_at}}})`.
+**Commenter** : `updateOne({_id}, {$push: {comments: {comment_id, user_id, author_snapshot, text, created_at}}})`.
 Le back renvoie le commentaire seul : le front relit donc le post. Chaque commentaire contient une copie du
 nom de son auteur ; pour les plus anciens, qui ne l'ont pas, le front la demande avec `GET /users/{id}`.
 
@@ -185,7 +190,7 @@ reste petit, et les fichiers lourds restent hors de la base.
 
 La vérité sur les abonnements est dans Neo4j (les relations `FOLLOWS`). Mais le back garde aussi
 les compteurs dans MongoDB (`stats.followers_count`, `stats.following_count`) pour afficher un profil
-avec une seule lecture. Chaque abonnement (`POST /users/{id}/follow/{target_id}`) devrait donc faire :
+avec une seule lecture. Chaque abonnement (`POST /users/{id}/follow/{target_id}`) fait donc :
 
 ```cypher
 MERGE (a)-[:FOLLOWS]->(b)                                            // Neo4j
@@ -205,13 +210,16 @@ Sur la page profil, les compteurs portent la pastille MongoDB, les listes d'abon
 
 ```cypher
 MATCH (me:User {id: $id})-[:FOLLOWS]->(f:User)-[:FOLLOWS]->(s:User)
-WHERE s <> me AND NOT (me)-[:FOLLOWS]->(s)
-RETURN s.id, count(DISTINCT f) AS mutual_count
-ORDER BY mutual_count DESC
+WHERE NOT (me)-[:FOLLOWS]->(s) AND me.id <> s.id
+RETURN DISTINCT s.id, s.username
+LIMIT 5
 ```
 
-Quand on clique « Suivre » sur une suggestion, le graphe change, la liste se recharge, la personne
-disparaît et de nouvelles suggestions apparaissent (ses propres abonnements). C'est un bon moment de démo.
+Le back renvoie 5 personnes au maximum, sans ordre particulier. L'API simulée va un peu plus loin : elle
+compte les contacts en commun (`count(DISTINCT f)`), trie par ce nombre et affiche « x en commun ».
+
+Quand on clique « Suivre » sur une suggestion, le graphe change, la liste se recharge et la personne
+disparaît. Si elle suit elle-même des gens, ils peuvent apparaître à leur tour. C'est un bon moment de démo.
 
 ### 4.8 Comment une page charge ses données
 
@@ -228,11 +236,13 @@ se mettent à jour d'elles-mêmes.
 
 ### 4.8 bis Les dates et le décalage d'une heure
 
-MongoDB stocke les dates en UTC. Mais PyMongo les relit sans fuseau horaire, et le back envoie donc
-`"2026-12-11T21:46:49.310000"` au lieu de `"…+00:00"`. Un navigateur lit une date sans fuseau comme une
+MongoDB stocke les dates en UTC. Mais, par défaut, PyMongo les relit sans fuseau horaire : le back envoyait
+donc `"2026-12-11T21:46:49.310000"` au lieu de `"…+00:00"`. Un navigateur lit une date sans fuseau comme une
 heure **locale** : en France (UTC+1 l'hiver), un post publié à l'instant affichait « il y a 1 heure ».
-`realApi.ts` ajoute donc `Z` (= UTC) aux dates sans fuseau (fonction `asUtc`). Les dates qui ont déjà un
-fuseau, comme celles du seed, ne sont pas touchées.
+
+C'est corrigé à la source : le back ouvre la connexion avec `tz_aware=True`, et ses dates ont maintenant leur
+fuseau. Côté front, `realApi.ts` garde une sécurité (fonction `asUtc`) : si une date arrive sans fuseau, il
+ajoute `Z` (= UTC). Les dates qui ont déjà un fuseau ne sont pas touchées.
 
 ### 4.8 ter Une erreur ne rend plus la page blanche
 
@@ -250,15 +260,42 @@ fait de toute façon passer les appels par la même origine (`/api/...` → `loc
 
 ## 5. Scénario de démo proposé (≈ 10 min)
 
-Ouvrir le panneau **Coulisses** avant de commencer, et le commenter à chaque étape.
+### Avec quoi faire la démo ?
 
-1. **Créer un compte** → *Coulisses* : `insertOne` dans MongoDB (mot de passe haché) **puis** `MERGE` dans Neo4j. Expliquer le retour arrière si Neo4j échoue.
-2. **Annuaire** : suivre 2 ou 3 personnes → *Coulisses* : la relation Neo4j **et** les deux `$inc` MongoDB.
-3. **Fil** : les posts des personnes suivies → *Coulisses* : Neo4j d'abord, puis une seule requête MongoDB grâce à `author_snapshot`.
-4. **Liker et commenter** un post → *Coulisses* : `$addToSet` et `$push` sur le même document. Bouton « Document » pour le montrer.
-5. **Publier**, puis **se reconnecter** (connexion rapide) avec quelqu'un qui suit l'auteur → le post apparaît dans son fil.
-6. **Suggestions** : expliquer le parcours à 2 sauts, suivre une suggestion, la liste se recompose.
-7. **Profil** : compteurs (copie MongoDB) et listes d'abonnés (Neo4j).
+| | Vrai back (`VITE_USE_MOCK=false`) | API simulée (par défaut) |
+| --- | --- | --- |
+| Données | Vraies bases, 5 comptes du seed du back | En mémoire, 34 comptes (Karate Club) |
+| Panneau Coulisses | Les appels HTTP seulement | Les appels **et** les requêtes Cypher / MQL équivalentes |
+| Rechargement de la page | Les données restent | Les données repartent de zéro |
+
+Le plus parlant : dérouler le scénario avec le **vrai back**, puis passer à l'API simulée pour montrer les
+requêtes, en disant clairement que c'est une simulation. Avec le vrai back, Neo4j Browser
+(`http://localhost:7474`) permet aussi de montrer le graphe :
+`MATCH p = (:User)-[:FOLLOWS]->(:User) RETURN p`.
+
+### Déroulé avec le vrai back
+
+Le seed du back crée `alice_g`, `bob_doc`, `claire_ai`, `david_ops` et `emma_dev`. Alice suit Bob et Claire,
+Bob suit David, Claire suit Emma. Bob et Claire ont chacun une publication.
+
+**Attention** : avec `SEED_DEMO_DATA=true` (valeur de `.env.example` et du `Dockerfile` du back), chaque démarrage
+du back vide les deux bases et recrée ces données. C'est pratique pour partir d'un état connu, mais il ne faut
+pas redémarrer le back pendant la démo.
+
+1. **Créer un compte** : le document part dans MongoDB (mot de passe haché), **puis** le nœud dans Neo4j. Expliquer le retour arrière si Neo4j échoue.
+2. **Annuaire** : suivre Bob et Claire. Une relation Neo4j **et** deux compteurs MongoDB changent à chaque fois.
+3. **Fil** : les posts de Bob et de Claire apparaissent. Neo4j dit qui je suis, puis une seule requête MongoDB suffit grâce à `author_snapshot`. Essayer la recherche par hashtag avec `neo`.
+4. **Liker et commenter** le post de Bob : `$addToSet` et `$push` sur le même document. Le bouton « Document » le montre.
+5. **Publier** : se connecter en `bob_doc` (connexion rapide) et publier un post avec une image, puis se connecter en `alice_g`, qui suit Bob : le post est dans son fil.
+6. **Suggestions**, toujours avec Alice : David et Emma, à 2 sauts. Suivre David : il disparaît de la liste.
+7. **Profil** de Bob : les compteurs sont une copie dans MongoDB, les listes d'abonnés viennent de Neo4j.
+
+### Déroulé avec l'API simulée
+
+Les étapes sont les mêmes, avec les comptes du Karate Club. Ouvrir le panneau **Coulisses** avant de
+commencer et le commenter à chaque étape : il affiche les requêtes de chaque base, dans l'ordre. Ne pas
+recharger la page, sinon le compte créé à l'étape 1 disparaît. À l'étape 5, choisir un compte qui suit l'auteur
+(visible dans la liste des abonnés de son profil).
 
 ---
 
@@ -296,7 +333,13 @@ Grâce à l'API simulée, qui implémente la même interface que l'API réelle. 
 
 ## 7. Ce qui reste à faire
 
-- Brancher le vrai back quand ses routes seront prêtes (`VITE_USE_MOCK=false`), et ajuster les URL de
-  `realApi.ts` si le back en choisit d'autres (voir les routes ⚪ du contrat).
-- Vue graphe avec `react-force-graph-2d` (les deux communautés du Karate Club seront visibles).
+**Avant la soutenance** : dérouler le scénario de la partie 5 avec le vrai back et les vraies bases, sur la
+machine qui servira à la démo.
+
+**Améliorations possibles** (rien n'est bloquant) :
+
+- Vue graphe avec `react-force-graph-2d`. Les routes existent déjà dans le back (`GET /graph/visual` et
+  `GET /graph/visual/user/{id}`), mais le front ne les utilise pas encore.
+- Bouton pour supprimer un post : la route `DELETE /posts/{id}` existe dans le back.
+- Faire vérifier le jeton JWT par le back, et l'envoyer depuis le front dans l'en-tête `Authorization`.
 - Page benchmark `$graphLookup` vs Cypher (nécessite une route côté back).

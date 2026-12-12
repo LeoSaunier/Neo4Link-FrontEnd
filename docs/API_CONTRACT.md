@@ -61,9 +61,11 @@ Le back les met à jour à chaque abonnement / désabonnement.
   "likes": ["u_alice"],
   "likes_count": 1,
   "comments": [
-    { "comment_id": "c_6d2955cb", "user_id": "u_alice", "text": "Super post !", "created_at": "2026-12-11T21:46:49.130000" }
+    { "comment_id": "c_6d2955cb", "user_id": "u_alice",
+      "author_snapshot": { "username": "alice_g", "full_name": "Alice Moreau" },
+      "text": "Super post !", "created_at": "2026-12-11T21:46:49.130000+00:00" }
   ],
-  "created_at": "2026-12-11T21:46:49.310000"
+  "created_at": "2026-12-11T21:46:49.310000+00:00"
 }
 ```
 
@@ -143,8 +145,8 @@ class CommentCreate(BaseModel):     # JSON
 | `413` (fichier trop gros, renvoyé par le back ou par nginx) | Message « Fichier trop volumineux (50 Mo maximum) » |
 
 **Pourquoi le décalage d'une heure ?** Le back enregistre `datetime.now(timezone.utc)` : MongoDB le stocke
-bien en UTC, mais PyMongo le relit sans fuseau, et FastAPI l'envoie donc sans `Z` ni `+00:00`. Un navigateur
-lit une date sans fuseau comme une heure **locale** : en France (UTC+1 l'hiver), le post paraît publié une
+bien en UTC, mais PyMongo le relisait sans fuseau, et FastAPI l'envoyait donc sans `Z` ni `+00:00`. Un navigateur
+lit une date sans fuseau comme une heure **locale** : en France (UTC+1 l'hiver), le post paraissait publié une
 heure plus tôt. Corrigé à la source depuis le commit `2ee18b3` (`AsyncMongoClient(MONGO_URI, tz_aware=True)`
 dans `databases.py`) ; la correction du front reste sans effet sur une date qui a déjà son fuseau.
 
@@ -228,7 +230,7 @@ db.posts.updateOne({ _id: id, likes: user_id },          { $pull: { likes: user_
 
 ```js
 db.users.findOne({ _id: user_id })
-db.posts.updateOne({ _id: id }, { $push: { comments: { comment_id, user_id, text, created_at } } })
+db.posts.updateOne({ _id: id }, { $push: { comments: { comment_id, user_id, author_snapshot, text, created_at } } })
 ```
 
 ---

@@ -74,8 +74,8 @@ export interface Comment {
   comment_id?: string
   user_id: string
   /**
-   * Copie du nom de l'auteur. Le back ne l'enregistre pas (pour l'instant) dans les commentaires :
-   * quand elle manque, le front va chercher le nom avec GET /users/{user_id}.
+   * Copie du nom de l'auteur. Absente des anciens commentaires : le front retrouve alors le nom
+   * avec GET /users/{user_id} (voir src/lib/userNames.ts).
    */
   author_snapshot?: AuthorSnapshot
   text: string
@@ -131,22 +131,19 @@ export interface CommentCreate {
 // Suggestions (calculées par Neo4j, complétées par MongoDB)
 // ---------------------------------------------------------------------------
 
-/** Format temporaire dû à la sérialisation des records Neo4j. À retirer quand le back renverra des objets. */
-export type SocialUserPair = [id: string, username: string]
-
 export interface FollowingResponse {
   user_id: string
-  following: ({ following_id: string; following_username: string } | SocialUserPair)[]
+  following: { following_id: string; following_username: string }[]
 }
 
 export interface FollowersResponse {
   user_id: string
-  followers: ({ follower_id: string; follower_username: string } | SocialUserPair)[]
+  followers: { follower_id: string; follower_username: string }[]
 }
 
 export interface SuggestionsResponse {
   user_id: string
-  suggestions: ({ suggested_id: string; suggested_username: string } | SocialUserPair)[]
+  suggestions: { suggested_id: string; suggested_username: string }[]
 }
 
 export interface Suggestion {

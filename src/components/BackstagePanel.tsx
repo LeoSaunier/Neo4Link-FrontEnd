@@ -45,7 +45,7 @@ export function BackstagePanel({ onClose }: { onClose: () => void }) {
           <DbBadge db="neo4j" dark /> graphe
         </span>
         {USE_MOCK && (
-          <span className="ml-auto rounded bg-amber-400/15 px-1.5 py-0.5 text-amber-300" title="Les requêtes affichées sont celles que le back devra exécuter. Les durées ne sont pas mesurées.">
+          <span className="ml-auto rounded bg-amber-400/15 px-1.5 py-0.5 text-amber-300" title="Les requêtes affichées sont équivalentes à celles du back. Les durées ne sont pas mesurées.">
             API simulée
           </span>
         )}

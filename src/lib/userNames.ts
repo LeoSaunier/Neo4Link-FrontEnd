@@ -1,7 +1,8 @@
 import { api } from '../api'
 
 // Noms complets des utilisateurs, retrouvés à partir de leur identifiant.
-// Sert aux commentaires : le back n'y enregistre que `user_id`, pas le nom de l'auteur.
+// Sert aux anciens commentaires, qui ne contiennent que `user_id`. Les nouveaux ont déjà une copie
+// du nom de leur auteur (`author_snapshot`).
 // Chaque nom n'est demandé qu'une fois (GET /users/{id}) puis gardé en mémoire.
 
 const cache = new Map<string, Promise<string>>()
